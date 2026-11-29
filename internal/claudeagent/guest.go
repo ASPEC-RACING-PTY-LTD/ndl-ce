@@ -22,8 +22,6 @@ type Guest struct {
 	Sleep func(time.Duration)
 }
 
-const guestPath = GuestHome + "/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-
 // setupScript installs the tools, the claude user, Claude Code, the
 // Remote Control service and the ndl command. It is safe to run again.
 const setupScript = `set -eu
@@ -93,7 +91,7 @@ cat > /usr/local/bin/ndl <<'EOF'
 #!/bin/sh
 # ndl: the No-dal actions this Claude Agent was granted. See /srv/CLAUDE.md.
 set -eu
-cfg=/etc/ndl-claude/api.json
+cfg=${NDL_API_CONFIG:-/etc/ndl-claude/api.json}
 if [ ! -r "$cfg" ]; then
   echo "ndl: this agent has no No-dal access configured yet" >&2
   exit 1
@@ -114,6 +112,7 @@ call() {
 }
 usage() {
   echo "usage: ndl servers | ndl log SERVER [LINES] | ndl console SERVER COMMAND... | ndl restart SERVER" >&2
+  echo "       ndl containers | ndl exec CONTAINER [--timeout SECONDS] COMMAND..." >&2
   exit 2
 }
 cmd=${1:-}
@@ -123,10 +122,67 @@ case "$cmd" in
   log) [ $# -ge 1 ] || usage; out=$(call GET "/servers/$1/log?lines=${2:-200}"); printf '%s\n' "$out" | jq -r .log ;;
   console) [ $# -ge 2 ] || usage; srv=$1; shift; out=$(call POST "/servers/$srv/console" --data "$(jq -nc --arg c "$*" '{command:$c}')"); printf '%s\n' "$out" | jq -r .message ;;
   restart) [ $# -ge 1 ] || usage; out=$(call POST "/servers/$1/restart"); printf '%s\n' "$out" | jq -r .message ;;
+  containers) out=$(call GET /containers); printf '%s\n' "$out" | jq . ;;
+  exec)
+    [ $# -ge 2 ] || usage
+    ct=$1; shift
+    timeout=300
+    if [ "$1" = "--timeout" ]; then [ $# -ge 3 ] || usage; timeout=$2; shift 2; fi
+    [ "${1:-}" = "--" ] && shift
+    [ $# -ge 1 ] || usage
+    out=$(call POST "/containers/$ct/exec" --max-time $((timeout + 60)) --data "$(jq -nc --arg c "$*" --arg d "$PWD" --argjson t "$timeout" '{command:$c, cwd:$d, timeout_sec:$t}')")
+    printf '%s' "$out" | jq -j .output
+    if [ "$(printf '%s' "$out" | jq -r '.timed_out // false')" = true ]; then echo "ndl: the command timed out after ${timeout}s" >&2; fi
+    if [ "$(printf '%s' "$out" | jq -r '.truncated // false')" = true ]; then echo "ndl: only the end of the output is shown" >&2; fi
+    exit "$(printf '%s' "$out" | jq -r '.exit_code // 1')"
+    ;;
   *) usage ;;
 esac
 EOF
 chmod 0755 /usr/local/bin/ndl
+cat > /etc/systemd/system/ndl-claude@.service <<'EOF'
+[Unit]
+Description=No-dal Claude Agent connection %i (Claude Code Remote Control)
+After=network-online.target ndl-claude-fs@%i.service
+Wants=network-online.target
+Requires=ndl-claude-fs@%i.service
+
+[Service]
+User=ca-%i
+Group=ca-%i
+WorkingDirectory=/conn/%i
+Environment=HOME=/home/ca-%i
+Environment=TMPDIR=/home/ca-%i/.tmp
+Environment=PATH=/home/ca-%i/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=NDL_API_CONFIG=/etc/ndl-claude/conn/%i/api.json
+EnvironmentFile=/etc/ndl-claude/conn/%i/env
+ExecCondition=/usr/local/lib/ndl-claude/logged-in
+ExecStart=/usr/local/lib/ndl-claude/run
+StandardOutput=null
+StandardError=journal
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target
+EOF
+cat > /etc/systemd/system/ndl-claude-fs@.service <<'EOF'
+[Unit]
+Description=No-dal Claude Agent connection %i: shared folders with secrets hidden
+
+[Service]
+Type=notify
+ExecStart=/usr/local/lib/ndl-claude/ndl-agent claude-fs --config /etc/ndl-claude/conn/%i/fs.json
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+chmod 0700 /srv
+mkdir -p /conn /var/lib/ndl-claude/src
+chmod 0755 /conn
+chmod 0700 /var/lib/ndl-claude /var/lib/ndl-claude/src
 systemctl daemon-reload
 systemctl enable ndl-claude.service >/dev/null 2>&1 || true
 `
@@ -149,8 +205,29 @@ func (g Guest) sleep(d time.Duration) {
 	time.Sleep(d)
 }
 
+// account is a Linux user Claude Code runs as: the main connection's
+// claude, or a connection's own user.
+type account struct {
+	user, home, session, service string
+}
+
+func mainAccount() account {
+	return account{user: GuestUser, home: GuestHome, session: LoginSession, service: Service}
+}
+
+func connAccount(id string) account {
+	return account{user: ConnUser(id), home: ConnHome(id), session: LoginSession + "-" + id, service: ConnService(id)}
+}
+
+func (a account) bin() string { return a.home + "/.local/bin/claude" }
+
+func (g Guest) as(ctx context.Context, a account, argv ...string) ([]byte, error) {
+	path := a.home + "/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+	return g.Run(ctx, append([]string{"runuser", "-u", a.user, "--", "env", "HOME=" + a.home, "PATH=" + path}, argv...)...)
+}
+
 func (g Guest) asClaude(ctx context.Context, argv ...string) ([]byte, error) {
-	return g.Run(ctx, append([]string{"runuser", "-u", GuestUser, "--", "env", "HOME=" + GuestHome, "PATH=" + guestPath}, argv...)...)
+	return g.as(ctx, mainAccount(), argv...)
 }
 
 // Setup installs everything; it takes several minutes on a fresh container.
@@ -173,11 +250,17 @@ func (g Guest) Configure(ctx context.Context, req Request) error {
 		return err
 	}
 	api, _ := json.Marshal(map[string]string{"url": req.APIURL, "token": req.APIToken})
-	files := []struct{ path, body, mode, owner string }{
+	files := []guestFile{
 		{ConfigDir + "/env", fmt.Sprintf("NDL_RC_NAME=%q\nNDL_RC_MODE=%s\n", name, mode), "0644", "root:root"},
 		{ConfigDir + "/api.json", string(api) + "\n", "0600", GuestUser + ":" + GuestUser},
 		{WorkDir + "/CLAUDE.md", ClaudeMD(req.Grants), "0644", "root:root"},
 	}
+	return g.writeFiles(ctx, files)
+}
+
+type guestFile struct{ path, body, mode, owner string }
+
+func (g Guest) writeFiles(ctx context.Context, files []guestFile) error {
 	for _, f := range files {
 		if out, err := g.Run(ctx, "sh", "-c", writeFileScript, "sh", f.path, f.body, f.mode, f.owner); err != nil {
 			return fmt.Errorf("writing %s: %v: %s", f.path, err, tail(string(out), 300))
@@ -188,21 +271,25 @@ func (g Guest) Configure(ctx context.Context, req Request) error {
 
 // Status reports Claude Code's install, sign-in and Remote Control state.
 func (g Guest) Status(ctx context.Context) Status {
+	return g.status(ctx, mainAccount())
+}
+
+func (g Guest) status(ctx context.Context, a account) Status {
 	var st Status
-	if _, err := g.Run(ctx, "test", "-x", ClaudeBin); err != nil {
+	if _, err := g.Run(ctx, "test", "-x", a.bin()); err != nil {
 		st.Message = "Claude Code is not installed yet"
 		return st
 	}
 	st.Installed = true
-	if out, err := g.asClaude(ctx, ClaudeBin, "--version"); err == nil {
+	if out, err := g.as(ctx, a, a.bin(), "--version"); err == nil {
 		if f := strings.Fields(string(out)); len(f) > 0 {
 			st.Version = f[0]
 		}
 	}
-	if out, err := g.asClaude(ctx, ClaudeBin, "auth", "status", "--json"); err == nil || len(out) > 0 {
+	if out, err := g.as(ctx, a, a.bin(), "auth", "status", "--json"); err == nil || len(out) > 0 {
 		parseAuth(out, &st)
 	}
-	out, _ := g.Run(ctx, "systemctl", "is-active", Service)
+	out, _ := g.Run(ctx, "systemctl", "is-active", a.service)
 	st.Service = strings.TrimSpace(string(out))
 	return st
 }
@@ -243,14 +330,18 @@ func parseAuth(raw []byte, st *Status) {
 // LoginStart starts claude auth login in a tmux session and returns the
 // sign-in link it prints.
 func (g Guest) LoginStart(ctx context.Context) (string, error) {
-	_, _ = g.asClaude(ctx, "tmux", "kill-session", "-t", LoginSession)
-	if out, err := g.asClaude(ctx, "env", "BROWSER=/bin/false", "tmux", "new-session", "-d", "-s", LoginSession, "-x", "1000", "-y", "50",
-		ClaudeBin, "auth", "login", "--claudeai"); err != nil {
+	return g.loginStart(ctx, mainAccount())
+}
+
+func (g Guest) loginStart(ctx context.Context, a account) (string, error) {
+	_, _ = g.as(ctx, a, "tmux", "kill-session", "-t", a.session)
+	if out, err := g.as(ctx, a, "env", "BROWSER=/bin/false", "tmux", "new-session", "-d", "-s", a.session, "-x", "1000", "-y", "50",
+		a.bin(), "auth", "login", "--claudeai"); err != nil {
 		return "", fmt.Errorf("starting the sign-in failed: %v: %s", err, tail(string(out), 300))
 	}
 	for range 30 {
 		g.sleep(time.Second)
-		out, err := g.asClaude(ctx, "tmux", "capture-pane", "-p", "-J", "-t", LoginSession)
+		out, err := g.as(ctx, a, "tmux", "capture-pane", "-p", "-J", "-t", a.session)
 		if err != nil {
 			continue
 		}
@@ -264,35 +355,39 @@ func (g Guest) LoginStart(ctx context.Context) (string, error) {
 // LoginCode types the code from the sign-in page into the waiting login
 // and waits until Claude Code reports it is signed in.
 func (g Guest) LoginCode(ctx context.Context, code string) (Status, error) {
+	return g.loginCode(ctx, mainAccount(), code)
+}
+
+func (g Guest) loginCode(ctx context.Context, a account, code string) (Status, error) {
 	code = strings.TrimSpace(code)
 	if err := ValidCode(code); err != nil {
 		return Status{}, err
 	}
-	if _, err := g.asClaude(ctx, "tmux", "has-session", "-t", LoginSession); err != nil {
+	if _, err := g.as(ctx, a, "tmux", "has-session", "-t", a.session); err != nil {
 		return Status{}, errors.New("the sign-in expired; get a new sign-in link")
 	}
-	if _, err := g.asClaude(ctx, "tmux", "send-keys", "-t", LoginSession, "-l", code); err != nil {
+	if _, err := g.as(ctx, a, "tmux", "send-keys", "-t", a.session, "-l", code); err != nil {
 		return Status{}, fmt.Errorf("typing the code failed: %v", err)
 	}
-	if _, err := g.asClaude(ctx, "tmux", "send-keys", "-t", LoginSession, "Enter"); err != nil {
+	if _, err := g.as(ctx, a, "tmux", "send-keys", "-t", a.session, "Enter"); err != nil {
 		return Status{}, fmt.Errorf("typing the code failed: %v", err)
 	}
 	var st Status
 	for range 30 {
 		g.sleep(2 * time.Second)
-		st = g.Status(ctx)
+		st = g.status(ctx, a)
 		if st.LoggedIn {
-			_, _ = g.asClaude(ctx, "tmux", "kill-session", "-t", LoginSession)
-			_ = g.Restart(ctx)
+			_, _ = g.as(ctx, a, "tmux", "kill-session", "-t", a.session)
+			_ = g.restart(ctx, a)
 			st.Service = "activating"
 			return st, nil
 		}
-		if _, err := g.asClaude(ctx, "tmux", "has-session", "-t", LoginSession); err != nil {
+		if _, err := g.as(ctx, a, "tmux", "has-session", "-t", a.session); err != nil {
 			break
 		}
 	}
-	out, _ := g.asClaude(ctx, "tmux", "capture-pane", "-p", "-J", "-t", LoginSession)
-	_, _ = g.asClaude(ctx, "tmux", "kill-session", "-t", LoginSession)
+	out, _ := g.as(ctx, a, "tmux", "capture-pane", "-p", "-J", "-t", a.session)
+	_, _ = g.as(ctx, a, "tmux", "kill-session", "-t", a.session)
 	msg := "the sign-in did not finish; get a new sign-in link and try again"
 	if line := lastLine(string(out)); line != "" {
 		msg += " (Claude Code said: " + line + ")"
@@ -302,8 +397,12 @@ func (g Guest) LoginCode(ctx context.Context, code string) (Status, error) {
 
 // Logout signs Claude Code out and stops Remote Control.
 func (g Guest) Logout(ctx context.Context) error {
-	_, _ = g.Run(ctx, "systemctl", "stop", Service)
-	if out, err := g.asClaude(ctx, ClaudeBin, "auth", "logout"); err != nil {
+	return g.logout(ctx, mainAccount())
+}
+
+func (g Guest) logout(ctx context.Context, a account) error {
+	_, _ = g.Run(ctx, "systemctl", "stop", a.service)
+	if out, err := g.as(ctx, a, a.bin(), "auth", "logout"); err != nil {
 		return fmt.Errorf("signing out failed: %v: %s", err, tail(string(out), 300))
 	}
 	return nil
@@ -311,7 +410,11 @@ func (g Guest) Logout(ctx context.Context) error {
 
 // Restart restarts Remote Control. Its condition skips it while signed out.
 func (g Guest) Restart(ctx context.Context) error {
-	if out, err := g.Run(ctx, "systemctl", "restart", Service); err != nil {
+	return g.restart(ctx, mainAccount())
+}
+
+func (g Guest) restart(ctx context.Context, a account) error {
+	if out, err := g.Run(ctx, "systemctl", "restart", a.service); err != nil {
 		return fmt.Errorf("restarting Remote Control failed: %v: %s", err, tail(string(out), 300))
 	}
 	return nil

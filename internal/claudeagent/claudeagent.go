@@ -81,6 +81,12 @@ type Request struct {
 	Code string `json:"code,omitempty"`
 	// grant and revoke
 	ACLs []HostACL `json:"acls,omitempty"`
+	// conn-*: the connection (conn-status and the sign-in need only its id)
+	Conn *Connection `json:"conn,omitempty"`
+	// ct-resolve
+	Sources []CTSource `json:"sources,omitempty"`
+	// ct-exec
+	Exec *ExecRequest `json:"exec,omitempty"`
 }
 
 // Status is what the agent reports about the container.

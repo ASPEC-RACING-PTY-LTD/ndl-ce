@@ -61,6 +61,17 @@ reaches claude.ai over the network; it has no other way into No-dal.
 Changing settings restarts Remote Control. Changing shared folders
 restarts the container for a few seconds, which ends open chats.
 
+## Connections
+
+Each extra connection is its own entry in claude.ai/code, running in the same agent container as its own Linux user (`ca-<id>`) with its own Claude sign-in, so one connection cannot read another's files or chats. Add one under Claude Agent > Connections, then sign it in with the same link-and-code flow.
+
+A connection is granted system containers on the agent's node that map their users like the agent's container:
+
+- **Folders** (paths in the container, `/` for everything) are mounted into the agent's container where only root can reach them, and shown to the connection read-write at `/conn/<id>/<container>/<folder>` through a filter filesystem (`ndl-agent claude-fs`). It hides every file and folder whose name starts with `.env` except `.env.example`, `.env.sample` and `.env.template`: they cannot be listed, read, created, linked or renamed to, including ones that appear later. New files take their folder's owner.
+- **Shell** lets the connection run `ndl exec <container> COMMAND` as root in the container. Commands that name a `.env` file or read a process or container environment are refused, but this is a check on the command's text: a root shell can still reach secrets other ways, so grant it only where that is acceptable. Every command is audited.
+
+Changing a connection's folders restarts the agent's container (LXC applies mounts at start), which ends open chats on every connection. Removing a connection takes its folders out first; the granted containers' files are never touched.
+
 ## Remove
 
 **Remove agent** takes the agent's access away from every folder, then

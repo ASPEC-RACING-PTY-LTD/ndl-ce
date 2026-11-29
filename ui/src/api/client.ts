@@ -15,7 +15,11 @@ export class ApiError extends Error {
   /** The JSON error body, when there was one (for codes such as host_tunnel_protected). */
   readonly body: Record<string, unknown> | null;
 
-  constructor(status: number, message: string, body: Record<string, unknown> | null = null) {
+  constructor(
+    status: number,
+    message: string,
+    body: Record<string, unknown> | null = null,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
@@ -38,7 +42,10 @@ async function readErrorMessage(res: Response): Promise<string> {
 /** SESSION_EXPIRED is dispatched on window when any call finds the session gone. */
 export const SESSION_EXPIRED = "ndl:session-expired";
 
-async function request(path: string, init: RequestInit = {}): Promise<Response> {
+async function request(
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
   const headers = new Headers(init.headers);
   if (init.body !== undefined && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
@@ -55,7 +62,13 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
   // A 401 outside sign-in means the session expired. The app returns to the
   // sign-in page instead of showing every panel empty with "not
   // authenticated".
-  if (res.status === 401 && !path.startsWith("/auth/") && !path.startsWith("/setup/") && path !== "/me" && typeof window !== "undefined") {
+  if (
+    res.status === 401 &&
+    !path.startsWith("/auth/") &&
+    !path.startsWith("/setup/") &&
+    path !== "/me" &&
+    typeof window !== "undefined"
+  ) {
     window.dispatchEvent(new Event(SESSION_EXPIRED));
   }
   return res;
@@ -67,7 +80,11 @@ async function readJson<T>(res: Response): Promise<T> {
       .clone()
       .json()
       .catch(() => null)) as Record<string, unknown> | null;
-    throw new ApiError(res.status, await readErrorMessage(res), body && typeof body === "object" ? body : null);
+    throw new ApiError(
+      res.status,
+      await readErrorMessage(res),
+      body && typeof body === "object" ? body : null,
+    );
   }
   return (await res.json()) as T;
 }
@@ -80,26 +97,43 @@ export async function getSetupStatus(): Promise<SetupStatusResponse> {
   return readJson<SetupStatusResponse>(await request("/setup/status"));
 }
 
-export async function getRecoveryStatus(): Promise<import("../generated/openapi").RecoveryStatus> {
+export async function getRecoveryStatus(): Promise<
+  import("../generated/openapi").RecoveryStatus
+> {
   return readJson(await request("/setup/recover"));
 }
 
 export async function recoverConnect(
   body: import("../generated/openapi").RecoveryConnectRequest,
 ): Promise<import("../generated/openapi").RecoveryConnectResponse> {
-  return readJson(await request("/setup/recover/connect", { method: "POST", body: JSON.stringify(body) }));
+  return readJson(
+    await request("/setup/recover/connect", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export async function recoverUnlock(
   body: import("../generated/openapi").RecoveryUnlockRequest,
 ): Promise<import("../generated/openapi").RecoveryPlan> {
-  return readJson(await request("/setup/recover/unlock", { method: "POST", body: JSON.stringify(body) }));
+  return readJson(
+    await request("/setup/recover/unlock", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export async function recoverRestore(
   body: import("../generated/openapi").RecoveryRestoreRequest,
 ): Promise<import("../generated/openapi").RecoveryRestoreResponse> {
-  return readJson(await request("/setup/recover/restore", { method: "POST", body: JSON.stringify(body) }));
+  return readJson(
+    await request("/setup/recover/restore", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export async function claimSetup(body: SetupClaimRequest): Promise<MeResponse> {
@@ -111,8 +145,12 @@ export async function claimSetup(body: SetupClaimRequest): Promise<MeResponse> {
   );
 }
 
-export async function login(body: LoginRequest): Promise<MeResponse | import("../generated/openapi").MFAChallengeResponse> {
-  const data = await readJson<MeResponse | import("../generated/openapi").MFAChallengeResponse>(
+export async function login(
+  body: LoginRequest,
+): Promise<MeResponse | import("../generated/openapi").MFAChallengeResponse> {
+  const data = await readJson<
+    MeResponse | import("../generated/openapi").MFAChallengeResponse
+  >(
     await request("/auth/login", {
       method: "POST",
       body: JSON.stringify(body),
@@ -155,14 +193,20 @@ export async function patchMe(body: {
 
 export async function listNodes(): Promise<import("./phase2").NodeSummary[]> {
   const names = ensureNodeNicknames();
-  const body = await readJson<{ items: import("./phase2").NodeSummary[] }>(await request("/nodes"));
+  const body = await readJson<{ items: import("./phase2").NodeSummary[] }>(
+    await request("/nodes"),
+  );
   await names;
   return (body.items ?? []).map(withNickname);
 }
 
-export async function getNode(id: string): Promise<import("./phase2").NodeSummary> {
+export async function getNode(
+  id: string,
+): Promise<import("./phase2").NodeSummary> {
   const names = ensureNodeNicknames();
-  const node = await readJson<import("./phase2").NodeSummary>(await request(`/nodes/${id}`));
+  const node = await readJson<import("./phase2").NodeSummary>(
+    await request(`/nodes/${id}`),
+  );
   await names;
   return withNickname(node);
 }
@@ -172,15 +216,27 @@ let nicknamesLoad: { at: number; p: Promise<void> } | null = null;
 
 /** ensureNodeNicknames loads the cluster's node nicknames, at most every 30 seconds. A failure leaves names as they are. */
 export function ensureNodeNicknames(force = false): Promise<void> {
-  if (!force && nicknamesLoad && Date.now() - nicknamesLoad.at < NICKNAMES_FRESH_MS) {
+  if (
+    !force &&
+    nicknamesLoad &&
+    Date.now() - nicknamesLoad.at < NICKNAMES_FRESH_MS
+  ) {
     return nicknamesLoad.p;
   }
   const p = request("/node-nicknames")
     .then((res) => (res.ok ? (res.json() as Promise<unknown>) : null))
     .then((body) => {
       const b = body as { nicknames?: unknown; can_edit?: unknown } | null;
-      if (b && b.nicknames && typeof b.nicknames === "object" && !Array.isArray(b.nicknames)) {
-        setNodeNicknames(b.nicknames as Record<string, string>, b.can_edit === true);
+      if (
+        b &&
+        b.nicknames &&
+        typeof b.nicknames === "object" &&
+        !Array.isArray(b.nicknames)
+      ) {
+        setNodeNicknames(
+          b.nicknames as Record<string, string>,
+          b.can_edit === true,
+        );
       }
     })
     .catch(() => undefined);
@@ -189,9 +245,18 @@ export function ensureNodeNicknames(force = false): Promise<void> {
 }
 
 /** setNodeNickname sets (or, with an empty name, clears) the name the UI shows for a node. */
-export async function setNodeNickname(nodeId: string, nickname: string): Promise<void> {
-  const body = await readJson<{ nicknames?: Record<string, string>; can_edit?: boolean }>(
-    await request("/node-nicknames", { method: "PUT", body: JSON.stringify({ node_id: nodeId, nickname }) }),
+export async function setNodeNickname(
+  nodeId: string,
+  nickname: string,
+): Promise<void> {
+  const body = await readJson<{
+    nicknames?: Record<string, string>;
+    can_edit?: boolean;
+  }>(
+    await request("/node-nicknames", {
+      method: "PUT",
+      body: JSON.stringify({ node_id: nodeId, nickname }),
+    }),
   );
   setNodeNicknames(body.nicknames ?? {}, body.can_edit);
 }
@@ -238,7 +303,12 @@ export async function createWGPeer(body: {
   local_address?: string;
   worker_address?: string;
 }): Promise<WGPeerCreateResult> {
-  return readJson(await request("/cluster/wg/peers", { method: "POST", body: JSON.stringify(body) }));
+  return readJson(
+    await request("/cluster/wg/peers", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export type ClusterNode = import("./phase2").NodeSummary & {
@@ -271,7 +341,8 @@ export type JoinTokenCreateResult = {
   warning?: string;
 };
 
-export type ClusterJoinSettings = import("../generated/openapi").ClusterJoinSettings;
+export type ClusterJoinSettings =
+  import("../generated/openapi").ClusterJoinSettings;
 
 export async function getJoinSettings(): Promise<ClusterJoinSettings> {
   return readJson(await request("/cluster/join-settings"));
@@ -280,14 +351,24 @@ export async function getJoinSettings(): Promise<ClusterJoinSettings> {
 export async function putJoinSettings(
   body: import("../generated/openapi").ClusterJoinSettingsUpdate,
 ): Promise<ClusterJoinSettings> {
-  return readJson(await request("/cluster/join-settings", { method: "PUT", body: JSON.stringify(body) }));
+  return readJson(
+    await request("/cluster/join-settings", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export type WorkerLinkCheck = import("../generated/openapi").WorkerLinkCheck;
 
 /** checkNode dials a worker node's agent now, over mutual TLS. */
 export async function checkNode(id: string): Promise<WorkerLinkCheck> {
-  return readJson(await request(`/nodes/${encodeURIComponent(id)}/check`, { method: "POST", body: JSON.stringify({}) }));
+  return readJson(
+    await request(`/nodes/${encodeURIComponent(id)}/check`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  );
 }
 
 export type ItemKind = "workload" | "gameserver" | "docker" | "node";
@@ -319,12 +400,25 @@ export async function listResourceAccess(): Promise<ResourceAccess> {
 }
 
 /** putResourceAccess creates or replaces a grant on one item for a user or group. */
-export async function putResourceAccess(body: ResourceGrantBody): Promise<ResourceAccess> {
-  return readJson(await request("/iam/resource-access", { method: "PUT", body: JSON.stringify(body) }));
+export async function putResourceAccess(
+  body: ResourceGrantBody,
+): Promise<ResourceAccess> {
+  return readJson(
+    await request("/iam/resource-access", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
-export async function deleteResourceAccess(id: string): Promise<ResourceAccess> {
-  return readJson(await request(`/iam/resource-access/${encodeURIComponent(id)}`, { method: "DELETE" }));
+export async function deleteResourceAccess(
+  id: string,
+): Promise<ResourceAccess> {
+  return readJson(
+    await request(`/iam/resource-access/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+  );
 }
 
 export type AgentTunnel = {
@@ -341,14 +435,28 @@ export type AgentTunnel = {
 };
 
 /** createAgentTunnel makes or reuses a tunnel that routes hostname to a worker's agent port. */
-export async function createAgentTunnel(accountId: string, hostname: string): Promise<AgentTunnel> {
-  return readJson(await request("/cluster/agent-tunnels", { method: "POST", body: JSON.stringify({ account_id: accountId, hostname }) }));
+export async function createAgentTunnel(
+  accountId: string,
+  hostname: string,
+): Promise<AgentTunnel> {
+  return readJson(
+    await request("/cluster/agent-tunnels", {
+      method: "POST",
+      body: JSON.stringify({ account_id: accountId, hostname }),
+    }),
+  );
 }
 
 /** setNodeAgentAddress records where this control node dials a worker's agent. */
-export async function setNodeAgentAddress(id: string, listenAddr: string): Promise<unknown> {
+export async function setNodeAgentAddress(
+  id: string,
+  listenAddr: string,
+): Promise<unknown> {
   return readJson(
-    await request(`/nodes/${encodeURIComponent(id)}/dest-listen`, { method: "POST", body: JSON.stringify({ listen_addr: listenAddr }) }),
+    await request(`/nodes/${encodeURIComponent(id)}/dest-listen`, {
+      method: "POST",
+      body: JSON.stringify({ listen_addr: listenAddr }),
+    }),
   );
 }
 
@@ -360,24 +468,45 @@ export async function getCluster(): Promise<ClusterInventory> {
 }
 
 export async function createJoinToken(): Promise<JoinTokenCreateResult> {
-  return readJson(await request("/cluster/join-tokens", { method: "POST", body: JSON.stringify({}) }));
+  return readJson(
+    await request("/cluster/join-tokens", {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  );
 }
 
-export async function revokeClusterNode(id: string): Promise<{ id: string; revoked: boolean }> {
-  return readJson(await request(`/cluster/nodes/${id}/revoke`, { method: "POST", body: JSON.stringify({}) }));
+export async function revokeClusterNode(
+  id: string,
+): Promise<{ id: string; revoked: boolean }> {
+  return readJson(
+    await request(`/cluster/nodes/${id}/revoke`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  );
 }
 
-export async function getClusterHA(): Promise<import("../generated/openapi").HAStatus> {
+export async function getClusterHA(): Promise<
+  import("../generated/openapi").HAStatus
+> {
   return readJson(await request("/cluster/ha"));
 }
 
 export async function configureHAReplica(
   body: import("../generated/openapi").ConfigureHAReplicaRequest,
 ): Promise<import("../generated/openapi").HAStatus> {
-  return readJson(await request("/cluster/ha/replica", { method: "POST", body: JSON.stringify(body) }));
+  return readJson(
+    await request("/cluster/ha/replica", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
-export async function fenceClusterHA(): Promise<import("../generated/openapi").HAStatus> {
+export async function fenceClusterHA(): Promise<
+  import("../generated/openapi").HAStatus
+> {
   return readJson(
     await request("/cluster/ha/fence", {
       method: "POST",
@@ -387,7 +516,9 @@ export async function fenceClusterHA(): Promise<import("../generated/openapi").H
   );
 }
 
-export async function promoteClusterHA(): Promise<import("../generated/openapi").HAStatus> {
+export async function promoteClusterHA(): Promise<
+  import("../generated/openapi").HAStatus
+> {
   return readJson(
     await request("/cluster/ha/promote", {
       method: "POST",
@@ -397,11 +528,15 @@ export async function promoteClusterHA(): Promise<import("../generated/openapi")
   );
 }
 
-export async function getClusterUpdate(): Promise<import("../generated/openapi").RollingUpdatePreview> {
+export async function getClusterUpdate(): Promise<
+  import("../generated/openapi").RollingUpdatePreview
+> {
   return readJson(await request("/cluster/update"));
 }
 
-export async function runClusterUpdate(): Promise<import("../generated/openapi").RollingPlan> {
+export async function runClusterUpdate(): Promise<
+  import("../generated/openapi").RollingPlan
+> {
   return readJson(
     await request("/cluster/update", {
       method: "POST",
@@ -411,29 +546,37 @@ export async function runClusterUpdate(): Promise<import("../generated/openapi")
   );
 }
 
-export async function listFeatures(): Promise<import("../generated/openapi").FeatureList> {
+export async function listFeatures(): Promise<
+  import("../generated/openapi").FeatureList
+> {
   return readJson(await request("/features"));
 }
 
-export async function getDocker(refresh = false): Promise<import("../generated/openapi").DockerInventory> {
+export async function getDocker(
+  refresh = false,
+): Promise<import("../generated/openapi").DockerInventory> {
   return readJson(await request(refresh ? "/docker?refresh=1" : "/docker"));
 }
 
 export async function dockerContainerAction(
   machineId: string,
   containerId: string,
-  action: "start" | "stop" | "restart" | "pull" | "recreate" | "update" | "remove",
+  action:
+    "start" | "stop" | "restart" | "pull" | "recreate" | "update" | "remove",
 ): Promise<import("../generated/openapi").DockerActionResult> {
   const headers = new Headers();
   if (action === "remove") {
     headers.set("X-Nodal-Confirm", "remove");
   }
   return readJson(
-    await request(`/docker/machines/${encodeURIComponent(machineId)}/containers/${encodeURIComponent(containerId)}/actions`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ action }),
-    }),
+    await request(
+      `/docker/machines/${encodeURIComponent(machineId)}/containers/${encodeURIComponent(containerId)}/actions`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ action }),
+      },
+    ),
   );
 }
 
@@ -472,14 +615,23 @@ export async function putDockerPref(body: {
   ignored: boolean;
   note?: string;
 }): Promise<DockerPref> {
-  return readJson(await request("/docker/prefs", { method: "PUT", body: JSON.stringify(body) }));
+  return readJson(
+    await request("/docker/prefs", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
-export async function getKubernetes(): Promise<import("../generated/openapi").KubernetesStatus> {
+export async function getKubernetes(): Promise<
+  import("../generated/openapi").KubernetesStatus
+> {
   return readJson(await request("/kubernetes"));
 }
 
-export async function startKubernetes(): Promise<import("../generated/openapi").KubernetesStatus> {
+export async function startKubernetes(): Promise<
+  import("../generated/openapi").KubernetesStatus
+> {
   return readJson(
     await request("/kubernetes/start", {
       method: "POST",
@@ -489,7 +641,9 @@ export async function startKubernetes(): Promise<import("../generated/openapi").
   );
 }
 
-export async function stopKubernetes(): Promise<import("../generated/openapi").KubernetesStatus> {
+export async function stopKubernetes(): Promise<
+  import("../generated/openapi").KubernetesStatus
+> {
   return readJson(
     await request("/kubernetes/stop", {
       method: "POST",
@@ -532,11 +686,15 @@ export async function disableFeature(
   );
 }
 
-export async function listStoreApps(): Promise<import("../generated/openapi").StoreAppList> {
+export async function listStoreApps(): Promise<
+  import("../generated/openapi").StoreAppList
+> {
   return readJson(await request("/store/apps"));
 }
 
-export async function getStoreApp(id: string): Promise<import("../generated/openapi").StoreApp> {
+export async function getStoreApp(
+  id: string,
+): Promise<import("../generated/openapi").StoreApp> {
   return readJson(await request(`/store/apps/${id}`));
 }
 
@@ -552,7 +710,9 @@ export async function installStoreApp(
   );
 }
 
-export async function verifyStoreApp(id: string): Promise<import("../generated/openapi").StoreVerifyResult> {
+export async function verifyStoreApp(
+  id: string,
+): Promise<import("../generated/openapi").StoreVerifyResult> {
   return readJson(
     await request(`/store/apps/${id}/verify`, {
       method: "POST",
@@ -561,11 +721,15 @@ export async function verifyStoreApp(id: string): Promise<import("../generated/o
   );
 }
 
-export async function getStoreAppScans(id: string): Promise<import("../generated/openapi").StoreScanList> {
+export async function getStoreAppScans(
+  id: string,
+): Promise<import("../generated/openapi").StoreScanList> {
   return readJson(await request(`/store/apps/${id}/scans`));
 }
 
-export async function getStorePolicy(): Promise<import("../generated/openapi").StorePolicy> {
+export async function getStorePolicy(): Promise<
+  import("../generated/openapi").StorePolicy
+> {
   return readJson(await request("/store/policy"));
 }
 
@@ -580,11 +744,15 @@ export async function setStorePolicy(
   );
 }
 
-export async function listAutomationPolicies(): Promise<import("../generated/openapi").AutomationPolicyList> {
+export async function listAutomationPolicies(): Promise<
+  import("../generated/openapi").AutomationPolicyList
+> {
   return readJson(await request("/policies"));
 }
 
-export async function listAutomationPolicyRuns(): Promise<import("../generated/openapi").AutomationPolicyRunList> {
+export async function listAutomationPolicyRuns(): Promise<
+  import("../generated/openapi").AutomationPolicyRunList
+> {
   return readJson(await request("/policy-runs"));
 }
 
@@ -620,8 +788,10 @@ export async function applyAutomationPolicy(
 
 export type AutomationFlow = import("../generated/openapi").AutomationFlow;
 export type AutomationRun = import("../generated/openapi").AutomationRun;
-export type AutomationProblem = import("../generated/openapi").AutomationProblem;
-export type AutomationConnection = import("../generated/openapi").AutomationConnection;
+export type AutomationProblem =
+  import("../generated/openapi").AutomationProblem;
+export type AutomationConnection =
+  import("../generated/openapi").AutomationConnection;
 
 async function autoNoContent(res: Response): Promise<void> {
   if (!res.ok && res.status !== 204) {
@@ -629,32 +799,66 @@ async function autoNoContent(res: Response): Promise<void> {
   }
 }
 
-function autoPost(path: string, body?: unknown, headers?: Record<string, string>): Promise<Response> {
-  return request(path, { method: "POST", headers, body: JSON.stringify(body ?? {}) });
+function autoPost(
+  path: string,
+  body?: unknown,
+  headers?: Record<string, string>,
+): Promise<Response> {
+  return request(path, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body ?? {}),
+  });
 }
 
-export async function listAutomationFlows(): Promise<import("../generated/openapi").AutomationFlowList> {
+export async function listAutomationFlows(): Promise<
+  import("../generated/openapi").AutomationFlowList
+> {
   return readJson(await request("/automations/flows"));
 }
 
 export async function getAutomationFlow(id: string): Promise<AutomationFlow> {
-  return readJson(await request(`/automations/flows/${encodeURIComponent(id)}`));
+  return readJson(
+    await request(`/automations/flows/${encodeURIComponent(id)}`),
+  );
 }
 
-export async function createAutomationFlow(body: import("../generated/openapi").AutomationFlowRequest): Promise<AutomationFlow> {
+export async function createAutomationFlow(
+  body: import("../generated/openapi").AutomationFlowRequest,
+): Promise<AutomationFlow> {
   return readJson(await autoPost("/automations/flows", body));
 }
 
-export async function patchAutomationFlow(id: string, body: import("../generated/openapi").AutomationFlowRequest): Promise<AutomationFlow> {
-  return readJson(await request(`/automations/flows/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }));
+export async function patchAutomationFlow(
+  id: string,
+  body: import("../generated/openapi").AutomationFlowRequest,
+): Promise<AutomationFlow> {
+  return readJson(
+    await request(`/automations/flows/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export async function deleteAutomationFlow(id: string): Promise<void> {
-  return autoNoContent(await request(`/automations/flows/${encodeURIComponent(id)}`, { method: "DELETE" }));
+  return autoNoContent(
+    await request(`/automations/flows/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+  );
 }
 
-export async function validateAutomationFlow(id: string, definition?: unknown): Promise<import("../generated/openapi").AutomationValidation> {
-  return readJson(await autoPost(`/automations/flows/${encodeURIComponent(id)}/validate`, definition ? { definition } : {}));
+export async function validateAutomationFlow(
+  id: string,
+  definition?: unknown,
+): Promise<import("../generated/openapi").AutomationValidation> {
+  return readJson(
+    await autoPost(
+      `/automations/flows/${encodeURIComponent(id)}/validate`,
+      definition ? { definition } : {},
+    ),
+  );
 }
 
 export async function automationFlowAction(
@@ -662,29 +866,56 @@ export async function automationFlowAction(
   action: "publish" | "enable" | "disable" | "clone",
   body?: Record<string, unknown>,
 ): Promise<AutomationFlow> {
-  return readJson(await autoPost(`/automations/flows/${encodeURIComponent(id)}/${action}`, body));
+  return readJson(
+    await autoPost(
+      `/automations/flows/${encodeURIComponent(id)}/${action}`,
+      body,
+    ),
+  );
 }
 
 export async function executeAutomationFlow(
   id: string,
-  body?: { inputs?: Record<string, unknown>; payload?: Record<string, unknown> },
+  body?: {
+    inputs?: Record<string, unknown>;
+    payload?: Record<string, unknown>;
+  },
 ): Promise<import("../generated/openapi").AutomationRunStart> {
-  return readJson(await autoPost(`/automations/flows/${encodeURIComponent(id)}/execute`, body));
+  return readJson(
+    await autoPost(
+      `/automations/flows/${encodeURIComponent(id)}/execute`,
+      body,
+    ),
+  );
 }
 
 export async function dryRunAutomationFlow(
   id: string,
   body: import("../generated/openapi").AutomationDryRunRequest,
 ): Promise<import("../generated/openapi").AutomationDryRunResult> {
-  return readJson(await autoPost(`/automations/flows/${encodeURIComponent(id)}/dry-run`, body));
+  return readJson(
+    await autoPost(
+      `/automations/flows/${encodeURIComponent(id)}/dry-run`,
+      body,
+    ),
+  );
 }
 
-export async function listAutomationFlowVersions(id: string): Promise<import("../generated/openapi").AutomationVersionList> {
-  return readJson(await request(`/automations/flows/${encodeURIComponent(id)}/versions`));
+export async function listAutomationFlowVersions(
+  id: string,
+): Promise<import("../generated/openapi").AutomationVersionList> {
+  return readJson(
+    await request(`/automations/flows/${encodeURIComponent(id)}/versions`),
+  );
 }
 
 export async function listAutomationRuns(
-  params: { flow_id?: string; status?: string; mode?: string; limit?: number } = {},
+  params: {
+    flow_id?: string;
+    status?: string;
+    mode?: string;
+    limit?: number;
+  } = {},
 ): Promise<import("../generated/openapi").AutomationRunList> {
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
@@ -700,27 +931,57 @@ export async function getAutomationRun(id: string): Promise<AutomationRun> {
   return readJson(await request(`/automations/runs/${encodeURIComponent(id)}`));
 }
 
-export async function automationRunAction(id: string, action: "cancel" | "retry" | "approve", body?: Record<string, unknown>): Promise<AutomationRun> {
-  return readJson(await autoPost(`/automations/runs/${encodeURIComponent(id)}/${action}`, body));
+export async function automationRunAction(
+  id: string,
+  action: "cancel" | "retry" | "approve",
+  body?: Record<string, unknown>,
+): Promise<AutomationRun> {
+  return readJson(
+    await autoPost(
+      `/automations/runs/${encodeURIComponent(id)}/${action}`,
+      body,
+    ),
+  );
 }
 
-export async function listAutomationRunNodes(id: string): Promise<import("../generated/openapi").AutomationItems> {
-  return readJson(await request(`/automations/runs/${encodeURIComponent(id)}/nodes`));
+export async function listAutomationRunNodes(
+  id: string,
+): Promise<import("../generated/openapi").AutomationItems> {
+  return readJson(
+    await request(`/automations/runs/${encodeURIComponent(id)}/nodes`),
+  );
 }
 
-export async function listAutomationRunLogs(id: string): Promise<import("../generated/openapi").AutomationItems> {
-  return readJson(await request(`/automations/runs/${encodeURIComponent(id)}/logs`));
+export async function listAutomationRunLogs(
+  id: string,
+): Promise<import("../generated/openapi").AutomationItems> {
+  return readJson(
+    await request(`/automations/runs/${encodeURIComponent(id)}/logs`),
+  );
 }
 
-export async function getAutomationWebhook(id: string): Promise<import("../generated/openapi").AutomationWebhook> {
-  return readJson(await request(`/automations/flows/${encodeURIComponent(id)}/webhook`));
+export async function getAutomationWebhook(
+  id: string,
+): Promise<import("../generated/openapi").AutomationWebhook> {
+  return readJson(
+    await request(`/automations/flows/${encodeURIComponent(id)}/webhook`),
+  );
 }
 
-export async function createAutomationWebhook(id: string, rotate = false): Promise<import("../generated/openapi").AutomationWebhookSecret> {
-  return readJson(await autoPost(`/automations/flows/${encodeURIComponent(id)}/webhook${rotate ? "/rotate" : ""}`));
+export async function createAutomationWebhook(
+  id: string,
+  rotate = false,
+): Promise<import("../generated/openapi").AutomationWebhookSecret> {
+  return readJson(
+    await autoPost(
+      `/automations/flows/${encodeURIComponent(id)}/webhook${rotate ? "/rotate" : ""}`,
+    ),
+  );
 }
 
-export async function listAutomationConnections(): Promise<import("../generated/openapi").AutomationConnectionList> {
+export async function listAutomationConnections(): Promise<
+  import("../generated/openapi").AutomationConnectionList
+> {
   return readJson(await request("/automations/connections"));
 }
 
@@ -729,28 +990,49 @@ export async function saveAutomationConnection(
   id?: string,
 ): Promise<AutomationConnection> {
   if (id) {
-    return readJson(await request(`/automations/connections/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }));
+    return readJson(
+      await request(`/automations/connections/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      }),
+    );
   }
   return readJson(await autoPost("/automations/connections", body));
 }
 
 export async function deleteAutomationConnection(id: string): Promise<void> {
-  return autoNoContent(await request(`/automations/connections/${encodeURIComponent(id)}`, { method: "DELETE" }));
+  return autoNoContent(
+    await request(`/automations/connections/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+  );
 }
 
-export async function testAutomationConnection(id: string): Promise<import("../generated/openapi").AutomationConnectionTest> {
-  return readJson(await autoPost(`/automations/connections/${encodeURIComponent(id)}/test`));
+export async function testAutomationConnection(
+  id: string,
+): Promise<import("../generated/openapi").AutomationConnectionTest> {
+  return readJson(
+    await autoPost(`/automations/connections/${encodeURIComponent(id)}/test`),
+  );
 }
 
-export async function getAutomationCatalogue(): Promise<import("../generated/openapi").AutomationCatalogue> {
+export async function getAutomationCatalogue(): Promise<
+  import("../generated/openapi").AutomationCatalogue
+> {
   return readJson(await request("/automations/nodes"));
 }
 
-export async function listAutomationTargets(kind: string): Promise<import("../generated/openapi").AutomationItems> {
-  return readJson(await request(`/automations/targets?kind=${encodeURIComponent(kind)}`));
+export async function listAutomationTargets(
+  kind: string,
+): Promise<import("../generated/openapi").AutomationItems> {
+  return readJson(
+    await request(`/automations/targets?kind=${encodeURIComponent(kind)}`),
+  );
 }
 
-export async function listAutomationTemplates(): Promise<import("../generated/openapi").AutomationItems> {
+export async function listAutomationTemplates(): Promise<
+  import("../generated/openapi").AutomationItems
+> {
   return readJson(await request("/automations/templates"));
 }
 
@@ -765,7 +1047,9 @@ export async function askAI(
   );
 }
 
-export async function listAIPlans(): Promise<import("../generated/openapi").AIPlanList> {
+export async function listAIPlans(): Promise<
+  import("../generated/openapi").AIPlanList
+> {
   return readJson(await request("/ai/plans"));
 }
 
@@ -780,7 +1064,9 @@ export async function createAIPlan(
   );
 }
 
-export async function approveAIPlan(id: string): Promise<import("../generated/openapi").AIPlan> {
+export async function approveAIPlan(
+  id: string,
+): Promise<import("../generated/openapi").AIPlan> {
   return readJson(
     await request(`/ai/plans/${id}/approve`, {
       method: "POST",
@@ -790,11 +1076,15 @@ export async function approveAIPlan(id: string): Promise<import("../generated/op
   );
 }
 
-export async function getLicense(): Promise<import("../generated/openapi").LicenseStatus> {
+export async function getLicense(): Promise<
+  import("../generated/openapi").LicenseStatus
+> {
   return readJson(await request("/settings/license"));
 }
 
-export async function activateLicense(key: string): Promise<import("../generated/openapi").LicenseStatus> {
+export async function activateLicense(
+  key: string,
+): Promise<import("../generated/openapi").LicenseStatus> {
   return readJson(
     await request("/settings/license", {
       method: "POST",
@@ -804,7 +1094,9 @@ export async function activateLicense(key: string): Promise<import("../generated
   );
 }
 
-export async function clearLicense(): Promise<import("../generated/openapi").LicenseStatus> {
+export async function clearLicense(): Promise<
+  import("../generated/openapi").LicenseStatus
+> {
   return readJson(
     await request("/settings/license/clear", {
       method: "POST",
@@ -814,7 +1106,9 @@ export async function clearLicense(): Promise<import("../generated/openapi").Lic
   );
 }
 
-export async function getNodeHardware(id: string): Promise<import("./phase2").HardwareResponse> {
+export async function getNodeHardware(
+  id: string,
+): Promise<import("./phase2").HardwareResponse> {
   return readJson(await request(`/nodes/${id}/hardware`));
 }
 
@@ -825,7 +1119,10 @@ export async function getNodeCapabilities(id: string): Promise<{
   return readJson(await request(`/nodes/${id}/capabilities`));
 }
 
-export async function getNodeMetrics(id: string, params?: { from?: string; to?: string; minutes?: number }): Promise<import("./phase2").MetricsResponse> {
+export async function getNodeMetrics(
+  id: string,
+  params?: { from?: string; to?: string; minutes?: number },
+): Promise<import("./phase2").MetricsResponse> {
   const q = new URLSearchParams();
   if (params?.from) q.set("from", params.from);
   if (params?.to) q.set("to", params.to);
@@ -846,16 +1143,26 @@ export async function getWorkloadMetrics(
   return readJson(await request(`/workloads/${id}/metrics${suffix}`));
 }
 
-export async function getNodeLogs(id: string, unit = "ndl-agent.service"): Promise<{
+export async function getNodeLogs(
+  id: string,
+  unit = "ndl-agent.service",
+): Promise<{
   status: string;
   unit?: string;
   lines: string[];
   message?: string;
 }> {
-  return readJson(await request(`/nodes/${id}/logs?unit=${encodeURIComponent(unit)}`));
+  return readJson(
+    await request(`/nodes/${id}/logs?unit=${encodeURIComponent(unit)}`),
+  );
 }
 
-export async function getNodeSmart(id: string): Promise<{ status: string; items: { name: string; smart_status: string }[] }> {
+export async function getNodeSmart(
+  id: string,
+): Promise<{
+  status: string;
+  items: { name: string; smart_status: string }[];
+}> {
   return readJson(await request(`/nodes/${id}/smart`));
 }
 
@@ -869,29 +1176,61 @@ export async function getNodeCapacity(id: string): Promise<{
   return readJson(await request(`/nodes/${id}/capacity`));
 }
 
-export async function getTimeline(): Promise<{ items: { kind: string; id: string; title: string; created_at: string; result?: string; state?: string; message?: string }[] }> {
+export async function getTimeline(): Promise<{
+  items: {
+    kind: string;
+    id: string;
+    title: string;
+    created_at: string;
+    result?: string;
+    state?: string;
+    message?: string;
+  }[];
+}> {
   return readJson(await request("/timeline"));
 }
 
-export async function listAlerts(): Promise<{ items: import("../generated/openapi").AlertRule[] }> {
+export async function listAlerts(): Promise<{
+  items: import("../generated/openapi").AlertRule[];
+}> {
   return readJson(await request("/alerts"));
 }
 
-export async function createAlert(body: { name: string; metric: string; op: string; threshold: number }): Promise<import("../generated/openapi").AlertRule> {
-  return readJson(await request("/alerts", { method: "POST", body: JSON.stringify(body) }));
+export async function createAlert(body: {
+  name: string;
+  metric: string;
+  op: string;
+  threshold: number;
+}): Promise<import("../generated/openapi").AlertRule> {
+  return readJson(
+    await request("/alerts", { method: "POST", body: JSON.stringify(body) }),
+  );
 }
 
-export async function listAlertChannels(): Promise<{ items: import("../generated/openapi").NotificationChannel[] }> {
+export async function listAlertChannels(): Promise<{
+  items: import("../generated/openapi").NotificationChannel[];
+}> {
   return readJson(await request("/alerts/channels"));
 }
 
-export async function createAlertChannel(body: Record<string, unknown>): Promise<import("../generated/openapi").NotificationChannel> {
-  return readJson(await request("/alerts/channels", { method: "POST", body: JSON.stringify(body) }));
+export async function createAlertChannel(
+  body: Record<string, unknown>,
+): Promise<import("../generated/openapi").NotificationChannel> {
+  return readJson(
+    await request("/alerts/channels", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
-export async function listTasks(limit?: number): Promise<import("./phase2").TaskItem[]> {
+export async function listTasks(
+  limit?: number,
+): Promise<import("./phase2").TaskItem[]> {
   const body = await readJson<{ items: import("./phase2").TaskItem[] }>(
-    await request(limit ? `/tasks?limit=${encodeURIComponent(String(limit))}` : "/tasks"),
+    await request(
+      limit ? `/tasks?limit=${encodeURIComponent(String(limit))}` : "/tasks",
+    ),
   );
   return body.items ?? [];
 }
@@ -905,19 +1244,32 @@ export async function clearActivityLog(body: {
 }): Promise<{ audit_deleted?: number; tasks_deleted?: number }> {
   const headers = new Headers();
   headers.set("X-Nodal-Confirm", "clear-log");
-  return readJson(await request("/audit/clear", { method: "POST", headers, body: JSON.stringify(body) }));
+  return readJson(
+    await request("/audit/clear", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export async function listEvents(): Promise<import("./phase2").EventItem[]> {
-  const body = await readJson<{ items: import("./phase2").EventItem[] }>(await request("/events"));
+  const body = await readJson<{ items: import("./phase2").EventItem[] }>(
+    await request("/events"),
+  );
   return body.items ?? [];
 }
 
-export async function listPools(): Promise<import("./phase3").PoolListResponse> {
+export async function listPools(): Promise<
+  import("./phase3").PoolListResponse
+> {
   return readJson(await request("/storage/pools"));
 }
 
-export async function createPool(body: { name: string; path: string }): Promise<import("./phase3").StoragePool> {
+export async function createPool(body: {
+  name: string;
+  path: string;
+}): Promise<import("./phase3").StoragePool> {
   return readJson(
     await request("/storage/pools", {
       method: "POST",
@@ -930,7 +1282,10 @@ export async function zfsRuntime(): Promise<import("./phase3").ZFSRuntime> {
   return readJson(await request("/storage/zfs"));
 }
 
-export async function importZFS(body: { guid: string; name?: string }): Promise<import("./phase3").StoragePool> {
+export async function importZFS(body: {
+  guid: string;
+  name?: string;
+}): Promise<import("./phase3").StoragePool> {
   return readJson(
     await request("/storage/zfs/import", {
       method: "POST",
@@ -939,7 +1294,10 @@ export async function importZFS(body: { guid: string; name?: string }): Promise<
   );
 }
 
-export async function createZFS(body: { name: string; disks: string[] }): Promise<import("./phase3").StoragePool> {
+export async function createZFS(body: {
+  name: string;
+  disks: string[];
+}): Promise<import("./phase3").StoragePool> {
   return readJson(
     await request("/storage/zfs/create", {
       method: "POST",
@@ -952,7 +1310,10 @@ export async function lvmRuntime(): Promise<import("./phase3").LVMRuntime> {
   return readJson(await request("/storage/lvm"));
 }
 
-export async function createLVM(body: { name: string; disks: string[] }): Promise<import("./phase3").StoragePool> {
+export async function createLVM(body: {
+  name: string;
+  disks: string[];
+}): Promise<import("./phase3").StoragePool> {
   return readJson(
     await request("/storage/lvm/create", {
       method: "POST",
@@ -961,11 +1322,16 @@ export async function createLVM(body: { name: string; disks: string[] }): Promis
   );
 }
 
-export async function datastoreRuntime(): Promise<import("./phase3").DatastoreRuntime> {
+export async function datastoreRuntime(): Promise<
+  import("./phase3").DatastoreRuntime
+> {
   return readJson(await request("/storage/datastores"));
 }
 
-export async function createNFS(body: { name: string; locator: string }): Promise<import("./phase3").StoragePool> {
+export async function createNFS(body: {
+  name: string;
+  locator: string;
+}): Promise<import("./phase3").StoragePool> {
   return readJson(
     await request("/storage/nfs", {
       method: "POST",
@@ -988,7 +1354,11 @@ export async function createSMB(body: {
   );
 }
 
-export async function createISCSI(body: { name: string; iqn: string; portal: string }): Promise<import("./phase3").StoragePool> {
+export async function createISCSI(body: {
+  name: string;
+  iqn: string;
+  portal: string;
+}): Promise<import("./phase3").StoragePool> {
   return readJson(
     await request("/storage/iscsi", {
       method: "POST",
@@ -997,7 +1367,9 @@ export async function createISCSI(body: { name: string; iqn: string; portal: str
   );
 }
 
-export async function distributedRuntime(): Promise<import("./phase3").DistributedRuntime> {
+export async function distributedRuntime(): Promise<
+  import("./phase3").DistributedRuntime
+> {
   return readJson(await request("/storage/distributed"));
 }
 
@@ -1015,7 +1387,10 @@ export async function attachDistributed(body: {
   );
 }
 
-export async function createDistributedOSD(body: { disk: string; pool_id?: string }): Promise<{
+export async function createDistributedOSD(body: {
+  disk: string;
+  pool_id?: string;
+}): Promise<{
   id: string;
   disk: string;
   status: string;
@@ -1031,13 +1406,19 @@ export async function createDistributedOSD(body: { disk: string; pool_id?: strin
   );
 }
 
-export async function getPool(id: string): Promise<import("./phase3").StoragePool> {
+export async function getPool(
+  id: string,
+): Promise<import("./phase3").StoragePool> {
   return readJson(await request(`/storage/pools/${id}`));
 }
 
-export async function listVolumes(poolId?: string): Promise<import("./phase3").StorageVolume[]> {
+export async function listVolumes(
+  poolId?: string,
+): Promise<import("./phase3").StorageVolume[]> {
   const q = poolId ? `?pool_id=${encodeURIComponent(poolId)}` : "";
-  const body = await readJson<{ items: import("./phase3").StorageVolume[] }>(await request(`/storage/volumes${q}`));
+  const body = await readJson<{ items: import("./phase3").StorageVolume[] }>(
+    await request(`/storage/volumes${q}`),
+  );
   return body.items ?? [];
 }
 
@@ -1055,13 +1436,21 @@ export async function createVolume(body: {
   );
 }
 
-export async function listImages(poolId?: string): Promise<import("./phase3").LibraryItem[]> {
+export async function listImages(
+  poolId?: string,
+): Promise<import("./phase3").LibraryItem[]> {
   const q = poolId ? `?pool_id=${encodeURIComponent(poolId)}` : "";
-  const body = await readJson<{ items: import("./phase3").LibraryItem[] }>(await request(`/storage/images${q}`));
+  const body = await readJson<{ items: import("./phase3").LibraryItem[] }>(
+    await request(`/storage/images${q}`),
+  );
   return body.items ?? [];
 }
 
-export async function uploadImage(poolId: string, kind: string, file: File): Promise<import("./phase3").LibraryItem> {
+export async function uploadImage(
+  poolId: string,
+  kind: string,
+  file: File,
+): Promise<import("./phase3").LibraryItem> {
   const data = new FormData();
   data.append("pool_id", poolId);
   data.append("kind", kind);
@@ -1078,7 +1467,9 @@ export async function uploadImage(poolId: string, kind: string, file: File): Pro
   return (await res.json()) as import("./phase3").LibraryItem;
 }
 
-export async function listNetworks(): Promise<import("./phase4").NetworkListResponse> {
+export async function listNetworks(): Promise<
+  import("./phase4").NetworkListResponse
+> {
   return readJson(await request("/networks"));
 }
 
@@ -1098,12 +1489,15 @@ type NetworkWriteResult =
 
 const nodalConfirmHeader = "X-Nodal-Confirm";
 
-function isConfirmRequired(value: unknown): value is import("./phase4").ConfirmRequired {
+function isConfirmRequired(
+  value: unknown,
+): value is import("./phase4").ConfirmRequired {
   return Boolean(
     value &&
-      typeof value === "object" &&
-      "code" in value &&
-      (value as import("./phase4").ConfirmRequired).code === "confirmation_required",
+    typeof value === "object" &&
+    "code" in value &&
+    (value as import("./phase4").ConfirmRequired).code ===
+      "confirmation_required",
   );
 }
 
@@ -1114,19 +1508,28 @@ function ifnamesMatch(typed?: string, expected?: string): boolean {
 }
 
 async function parseNetworkWrite(res: Response): Promise<NetworkWriteResult> {
-  const parsed = (await res.json().catch(() => ({ error: `Request failed (${res.status})` }))) as NetworkWriteResult;
+  const parsed = (await res
+    .json()
+    .catch(() => ({
+      error: `Request failed (${res.status})`,
+    }))) as NetworkWriteResult;
   if (res.status === 409) {
     return parsed;
   }
   if (!res.ok) {
     const message =
-      parsed && "error" in parsed && typeof parsed.error === "string" ? parsed.error : `Request failed (${res.status})`;
+      parsed && "error" in parsed && typeof parsed.error === "string"
+        ? parsed.error
+        : `Request failed (${res.status})`;
     throw new ApiError(res.status, message);
   }
   return parsed;
 }
 
-async function postNetworkCreate(body: NetworkWriteBody, confirmToken?: string): Promise<NetworkWriteResult> {
+async function postNetworkCreate(
+  body: NetworkWriteBody,
+  confirmToken?: string,
+): Promise<NetworkWriteResult> {
   const headers = new Headers();
   if (confirmToken) {
     headers.set(nodalConfirmHeader, confirmToken);
@@ -1161,7 +1564,12 @@ export async function createNetwork(
   confirmToken?: string,
 ): Promise<NetworkWriteResult> {
   const first = await postNetworkCreate(body, confirmToken);
-  const retryToken = shouldRetryDangerousConfirm(first, body.confirm_ifname, Boolean(confirmToken), body.dry_run);
+  const retryToken = shouldRetryDangerousConfirm(
+    first,
+    body.confirm_ifname,
+    Boolean(confirmToken),
+    body.dry_run,
+  );
   if (!retryToken) {
     return first;
   }
@@ -1184,12 +1592,20 @@ export async function applyNetwork(
       await request(`/networks/${id}/apply${q}`, {
         method: "POST",
         headers,
-        body: JSON.stringify({ confirm_ifname: confirmIfName, dry_run: dryRun }),
+        body: JSON.stringify({
+          confirm_ifname: confirmIfName,
+          dry_run: dryRun,
+        }),
       }),
     );
   };
   const first = await post(confirmToken);
-  const retryToken = shouldRetryDangerousConfirm(first, confirmIfName, Boolean(confirmToken), dryRun);
+  const retryToken = shouldRetryDangerousConfirm(
+    first,
+    confirmIfName,
+    Boolean(confirmToken),
+    dryRun,
+  );
   if (!retryToken) {
     return first;
   }
@@ -1205,7 +1621,12 @@ export async function createVLAN(body: {
   mode?: string;
   confirm_ifname?: string;
 }): Promise<import("./phase4").NetworkVLAN> {
-  return readJson(await request("/networks/vlans", { method: "POST", body: JSON.stringify(body) }));
+  return readJson(
+    await request("/networks/vlans", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export async function createBond(body: {
@@ -1214,7 +1635,12 @@ export async function createBond(body: {
   members: string[];
   confirm_ifname?: string;
 }): Promise<import("./phase4").NetworkBond> {
-  return readJson(await request("/networks/bonds", { method: "POST", body: JSON.stringify(body) }));
+  return readJson(
+    await request("/networks/bonds", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export async function createPolicy(body: {
@@ -1223,30 +1649,58 @@ export async function createPolicy(body: {
   src_workload_id: string;
   dst_workload_id: string;
 }): Promise<import("./phase4").NetworkPolicy> {
-  return readJson(await request("/networks/policies", { method: "POST", body: JSON.stringify(body) }));
+  return readJson(
+    await request("/networks/policies", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
-export async function applyPolicy(id: string): Promise<import("./phase4").NetworkPolicy> {
-  return readJson(await request(`/networks/policies/${id}/apply`, { method: "POST", body: "{}" }));
+export async function applyPolicy(
+  id: string,
+): Promise<import("./phase4").NetworkPolicy> {
+  return readJson(
+    await request(`/networks/policies/${id}/apply`, {
+      method: "POST",
+      body: "{}",
+    }),
+  );
 }
 
-export async function createOverlay(body: { name?: string; vni: number }): Promise<import("./phase4").NetworkOverlay> {
-  return readJson(await request("/networks/overlays", { method: "POST", body: JSON.stringify(body) }));
+export async function createOverlay(body: {
+  name?: string;
+  vni: number;
+}): Promise<import("./phase4").NetworkOverlay> {
+  return readJson(
+    await request("/networks/overlays", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
-export async function listWorkloads(): Promise<import("./phase5").WorkloadListResponse> {
+export async function listWorkloads(): Promise<
+  import("./phase5").WorkloadListResponse
+> {
   return readJson(await request("/workloads"));
 }
 
-export async function getWorkload(id: string): Promise<import("./phase5").Workload> {
+export async function getWorkload(
+  id: string,
+): Promise<import("./phase5").Workload> {
   return readJson(await request(`/workloads/${id}`));
 }
 
-export async function getHostDisk(): Promise<import("../generated/openapi").HostDiskResult> {
+export async function getHostDisk(): Promise<
+  import("../generated/openapi").HostDiskResult
+> {
   return readJson(await request("/host/disk"));
 }
 
-export async function getHostDiskUsage(): Promise<import("../generated/openapi").HostDiskResult> {
+export async function getHostDiskUsage(): Promise<
+  import("../generated/openapi").HostDiskResult
+> {
   return readJson(await request("/host/disk/usage"));
 }
 
@@ -1256,14 +1710,26 @@ export async function cleanupHostDisk(
   const headers = new Headers();
   headers.set("X-Nodal-Confirm", "clean-up");
   return readJson(
-    await request("/host/disk/cleanup", { method: "POST", headers, body: JSON.stringify({ category }) }),
+    await request("/host/disk/cleanup", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ category }),
+    }),
   );
 }
 
-export async function releaseHostDiskReserve(): Promise<import("../generated/openapi").HostDiskResult> {
+export async function releaseHostDiskReserve(): Promise<
+  import("../generated/openapi").HostDiskResult
+> {
   const headers = new Headers();
   headers.set("X-Nodal-Confirm", "release-reserve");
-  return readJson(await request("/host/disk/reserve/release", { method: "POST", headers, body: "{}" }));
+  return readJson(
+    await request("/host/disk/reserve/release", {
+      method: "POST",
+      headers,
+      body: "{}",
+    }),
+  );
 }
 
 export async function getWorkloadStorage(
@@ -1303,8 +1769,12 @@ export async function getWorkloadGPUDiagnostics(
   return readJson(await request(`/workloads/${id}/diagnostics/gpu`));
 }
 
-export async function reapplyWorkloadGPUs(id: string): Promise<import("../generated/openapi").GPUReapplyResponse> {
-  return readJson(await request(`/workloads/${id}/gpus/reapply`, { method: "POST" }));
+export async function reapplyWorkloadGPUs(
+  id: string,
+): Promise<import("../generated/openapi").GPUReapplyResponse> {
+  return readJson(
+    await request(`/workloads/${id}/gpus/reapply`, { method: "POST" }),
+  );
 }
 
 export type GuestChannelState = {
@@ -1351,7 +1821,11 @@ export async function createWorkload(
     network_mode?: string;
     env?: { name: string; value?: string }[];
     ports?: { container_port: number; host_port?: number; protocol?: string }[];
-    volumes?: { volume_id: string; container_path: string; read_only?: boolean }[];
+    volumes?: {
+      volume_id: string;
+      container_path: string;
+      read_only?: boolean;
+    }[];
     args?: string[];
     health?: { http_path?: string; port?: number };
     privileged?: boolean;
@@ -1404,7 +1878,9 @@ export type WorkloadExtra = {
 
 export async function listWorkloadExtras(imagePin?: string) {
   const suffix = imagePin ? `?image_pin=${encodeURIComponent(imagePin)}` : "";
-  return readJson<{ items: WorkloadExtra[] }>(await request(`/workload-extras${suffix}`));
+  return readJson<{ items: WorkloadExtra[] }>(
+    await request(`/workload-extras${suffix}`),
+  );
 }
 
 export async function setupWorkloadExtras(id: string, extras: string[]) {
@@ -1458,17 +1934,29 @@ export type Stack = {
   desired?: Record<string, unknown>;
 };
 
-export async function listStacks(withMembers = false): Promise<{ items: Stack[] }> {
-  return readJson(await request(withMembers ? "/stacks?members=true" : "/stacks"));
+export async function listStacks(
+  withMembers = false,
+): Promise<{ items: Stack[] }> {
+  return readJson(
+    await request(withMembers ? "/stacks?members=true" : "/stacks"),
+  );
 }
 
 /** createOCIGroup makes an empty container group. */
 export async function createOCIGroup(name: string): Promise<Stack> {
-  return readJson(await request("/stacks", { method: "POST", body: JSON.stringify({ name }) }));
+  return readJson(
+    await request("/stacks", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }),
+  );
 }
 
 /** addToOCIGroup puts an existing OCI container into a group, moving it out of any other. */
-export async function addToOCIGroup(groupId: string, workloadId: string): Promise<Stack> {
+export async function addToOCIGroup(
+  groupId: string,
+  workloadId: string,
+): Promise<Stack> {
   return readJson(
     await request(`/stacks/${encodeURIComponent(groupId)}/members`, {
       method: "POST",
@@ -1478,9 +1966,15 @@ export async function addToOCIGroup(groupId: string, workloadId: string): Promis
 }
 
 /** removeFromOCIGroup takes a container out of its group; the container keeps running. */
-export async function removeFromOCIGroup(groupId: string, memberId: string): Promise<Stack> {
+export async function removeFromOCIGroup(
+  groupId: string,
+  memberId: string,
+): Promise<Stack> {
   return readJson(
-    await request(`/stacks/${encodeURIComponent(groupId)}/members/${encodeURIComponent(memberId)}`, { method: "DELETE" }),
+    await request(
+      `/stacks/${encodeURIComponent(groupId)}/members/${encodeURIComponent(memberId)}`,
+      { method: "DELETE" },
+    ),
   );
 }
 
@@ -1488,9 +1982,15 @@ export async function removeFromOCIGroup(groupId: string, memberId: string): Pro
 export async function ociGroupPower(
   groupId: string,
   action: "start" | "stop" | "restart",
-): Promise<{ failed: number; results: { workload_id: string; name: string; ok: boolean; error?: string }[] }> {
+): Promise<{
+  failed: number;
+  results: { workload_id: string; name: string; ok: boolean; error?: string }[];
+}> {
   return readJson(
-    await request(`/stacks/${encodeURIComponent(groupId)}/power`, { method: "POST", body: JSON.stringify({ action }) }),
+    await request(`/stacks/${encodeURIComponent(groupId)}/power`, {
+      method: "POST",
+      body: JSON.stringify({ action }),
+    }),
   );
 }
 
@@ -1499,7 +1999,11 @@ export type OCIConfig = {
   registry_id?: string;
   env?: { name: string; value?: string }[];
   ports?: { container_port: number; host_port?: number; protocol?: string }[];
-  volumes?: { volume_id: string; container_path: string; read_only?: boolean }[];
+  volumes?: {
+    volume_id: string;
+    container_path: string;
+    read_only?: boolean;
+  }[];
   command?: string[];
   health?: { http_path?: string; port?: number };
   privileged?: boolean;
@@ -1514,8 +2018,21 @@ export type OCIConfig = {
 };
 
 /** updateOCIConfig changes an existing OCI container; a running one restarts on the new settings. */
-export async function updateOCIConfig(id: string, body: OCIConfig): Promise<import("./phase5").Workload & { applied_status?: string; applied_message?: string }> {
-  return readJson(await request(`/workloads/${encodeURIComponent(id)}/oci`, { method: "PUT", body: JSON.stringify(body) }));
+export async function updateOCIConfig(
+  id: string,
+  body: OCIConfig,
+): Promise<
+  import("./phase5").Workload & {
+    applied_status?: string;
+    applied_message?: string;
+  }
+> {
+  return readJson(
+    await request(`/workloads/${encodeURIComponent(id)}/oci`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export async function getStack(id: string): Promise<Stack> {
@@ -1539,12 +2056,23 @@ export async function importStack(body: {
 }
 
 export async function renameStack(id: string, name: string): Promise<Stack> {
-  return readJson(await request(`/stacks/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ name }) }));
+  return readJson(
+    await request(`/stacks/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    }),
+  );
 }
 
 /** deleteStack removes a stack; with deleteWorkloads its containers go too. */
-export async function deleteStack(id: string, deleteWorkloads: boolean): Promise<void> {
-  const res = await request(`/stacks/${encodeURIComponent(id)}${deleteWorkloads ? "?delete_workloads=true" : ""}`, { method: "DELETE" });
+export async function deleteStack(
+  id: string,
+  deleteWorkloads: boolean,
+): Promise<void> {
+  const res = await request(
+    `/stacks/${encodeURIComponent(id)}${deleteWorkloads ? "?delete_workloads=true" : ""}`,
+    { method: "DELETE" },
+  );
   if (!res.ok) {
     throw new ApiError(res.status, await readErrorMessage(res));
   }
@@ -1579,7 +2107,15 @@ export async function patchStackMember(
   );
 }
 
-export async function getWorkloadLogs(id: string, lines = 200): Promise<{ status: string; unit: string; lines: string[]; message?: string }> {
+export async function getWorkloadLogs(
+  id: string,
+  lines = 200,
+): Promise<{
+  status: string;
+  unit: string;
+  lines: string[];
+  message?: string;
+}> {
   return readJson(await request(`/workloads/${id}/logs?lines=${lines}`));
 }
 
@@ -1622,10 +2158,13 @@ export async function createTerminalSession(
 ): Promise<import("./phase6").IOSession> {
   if (kind === "gameserver") {
     return readJson(
-      await request(`/game-servers/${encodeURIComponent(id)}/terminal/sessions`, {
-        method: "POST",
-        body: JSON.stringify({ cwd }),
-      }),
+      await request(
+        `/game-servers/${encodeURIComponent(id)}/terminal/sessions`,
+        {
+          method: "POST",
+          body: JSON.stringify({ cwd }),
+        },
+      ),
     );
   }
   if (kind === "docker") {
@@ -1633,10 +2172,13 @@ export async function createTerminalSession(
     const machine = slash >= 0 ? id.slice(0, slash) : id;
     const container = slash >= 0 ? id.slice(slash + 1) : "";
     return readJson(
-      await request(`/docker/machines/${encodeURIComponent(machine)}/containers/${encodeURIComponent(container)}/terminal/sessions`, {
-        method: "POST",
-        body: JSON.stringify({ cwd }),
-      }),
+      await request(
+        `/docker/machines/${encodeURIComponent(machine)}/containers/${encodeURIComponent(container)}/terminal/sessions`,
+        {
+          method: "POST",
+          body: JSON.stringify({ cwd }),
+        },
+      ),
     );
   }
   const prefix = kind === "node" ? "nodes" : "workloads";
@@ -1648,7 +2190,9 @@ export async function createTerminalSession(
   );
 }
 
-export async function listIOSessions(): Promise<{ items: import("./phase6").IOSession[] }> {
+export async function listIOSessions(): Promise<{
+  items: import("./phase6").IOSession[];
+}> {
   return readJson(await request("/io/sessions"));
 }
 
@@ -1658,12 +2202,22 @@ export async function listFiles(
   path = "/",
 ): Promise<import("./phase6").FileList> {
   const prefix = kind === "node" ? "nodes" : "workloads";
-  return readJson(await request(`/${prefix}/${id}/files?path=${encodeURIComponent(path)}`));
+  return readJson(
+    await request(`/${prefix}/${id}/files?path=${encodeURIComponent(path)}`),
+  );
 }
 
-export async function statFile(kind: "node" | "workload", id: string, path: string): Promise<import("./phase6").FileEntry> {
+export async function statFile(
+  kind: "node" | "workload",
+  id: string,
+  path: string,
+): Promise<import("./phase6").FileEntry> {
   const prefix = kind === "node" ? "nodes" : "workloads";
-  return readJson(await request(`/${prefix}/${id}/files/stat?path=${encodeURIComponent(path)}`));
+  return readJson(
+    await request(
+      `/${prefix}/${id}/files/stat?path=${encodeURIComponent(path)}`,
+    ),
+  );
 }
 
 export async function readFileContent(
@@ -1672,7 +2226,11 @@ export async function readFileContent(
   path: string,
 ): Promise<import("./phase6").FileContent> {
   const prefix = kind === "node" ? "nodes" : "workloads";
-  return readJson(await request(`/${prefix}/${id}/files/content?path=${encodeURIComponent(path)}`));
+  return readJson(
+    await request(
+      `/${prefix}/${id}/files/content?path=${encodeURIComponent(path)}`,
+    ),
+  );
 }
 
 async function mutateFile(
@@ -1690,7 +2248,11 @@ async function mutateFile(
   );
 }
 
-export async function mkdirFile(kind: "node" | "workload", id: string, path: string): Promise<void> {
+export async function mkdirFile(
+  kind: "node" | "workload",
+  id: string,
+  path: string,
+): Promise<void> {
   await mutateFile(kind, id, "mkdir", { path });
 }
 
@@ -1747,7 +2309,11 @@ export async function uploadFile(
   id: string,
   path: string,
   file: File,
-  opts?: { expectedMtime?: string; signal?: AbortSignal; onProgress?: (p: UploadProgress) => void },
+  opts?: {
+    expectedMtime?: string;
+    signal?: AbortSignal;
+    onProgress?: (p: UploadProgress) => void;
+  },
 ): Promise<void> {
   const prefix = kind === "node" ? "nodes" : "workloads";
   const data = new FormData();
@@ -1792,11 +2358,19 @@ export async function uploadFile(
   });
 }
 
-export async function downloadFile(kind: "node" | "workload", id: string, path: string, filename: string): Promise<void> {
+export async function downloadFile(
+  kind: "node" | "workload",
+  id: string,
+  path: string,
+  filename: string,
+): Promise<void> {
   const prefix = kind === "node" ? "nodes" : "workloads";
-  const res = await fetch(`/api/v1/${prefix}/${id}/files/download?path=${encodeURIComponent(path)}`, {
-    credentials: "include",
-  });
+  const res = await fetch(
+    `/api/v1/${prefix}/${id}/files/download?path=${encodeURIComponent(path)}`,
+    {
+      credentials: "include",
+    },
+  );
   if (!res.ok) {
     throw new ApiError(res.status, await readErrorMessage(res));
   }
@@ -1809,7 +2383,10 @@ export async function downloadFile(kind: "node" | "workload", id: string, path: 
   URL.revokeObjectURL(href);
 }
 
-export async function createConsoleSession(id: string, mode: "serial" | "vnc"): Promise<import("./phase6").IOSession> {
+export async function createConsoleSession(
+  id: string,
+  mode: "serial" | "vnc",
+): Promise<import("./phase6").IOSession> {
   return readJson(
     await request(`/workloads/${id}/console/sessions`, {
       method: "POST",
@@ -1868,7 +2445,9 @@ export async function workloadAction(
   );
 }
 
-export async function getCerts(): Promise<import("../generated/openapi").CertificateStatus> {
+export async function getCerts(): Promise<
+  import("../generated/openapi").CertificateStatus
+> {
   return readJson(await request("/certs"));
 }
 
@@ -1965,7 +2544,9 @@ export async function flattenWorkloadSnapshots(
   );
 }
 
-export async function listBackupTargets(): Promise<import("../generated/openapi").BackupTargetListResponse> {
+export async function listBackupTargets(): Promise<
+  import("../generated/openapi").BackupTargetListResponse
+> {
   return readJson(await request("/backups/targets"));
 }
 
@@ -1980,7 +2561,9 @@ export async function createBackupTarget(
   );
 }
 
-export async function testBackupTarget(id: string): Promise<import("../generated/openapi").BackupTarget> {
+export async function testBackupTarget(
+  id: string,
+): Promise<import("../generated/openapi").BackupTarget> {
   return readJson(
     await request(`/backups/targets/${id}/test`, {
       method: "POST",
@@ -1989,7 +2572,9 @@ export async function testBackupTarget(id: string): Promise<import("../generated
   );
 }
 
-export async function listBackupPolicies(): Promise<import("../generated/openapi").BackupPolicyListResponse> {
+export async function listBackupPolicies(): Promise<
+  import("../generated/openapi").BackupPolicyListResponse
+> {
   return readJson(await request("/backups/policies"));
 }
 
@@ -2025,23 +2610,43 @@ export async function deleteBackupPolicy(id: string): Promise<void> {
 }
 
 /** deleteBackupPolicyHistory deletes a policy's run history; runs a restore point needs are kept. */
-export async function deleteBackupPolicyHistory(id: string): Promise<{ removed: number; kept: number }> {
-  return readJson(await request(`/backups/policies/${id}/runs`, { method: "DELETE" }));
+export async function deleteBackupPolicyHistory(
+  id: string,
+): Promise<{ removed: number; kept: number }> {
+  return readJson(
+    await request(`/backups/policies/${id}/runs`, { method: "DELETE" }),
+  );
 }
 
 /** resetBackups clean-slates the backup system; policies, targets and the key stay. */
-export async function resetBackups(): Promise<{ stopped: number; legacy_removed: number }> {
+export async function resetBackups(): Promise<{
+  stopped: number;
+  legacy_removed: number;
+}> {
   return readJson(
-    await request("/backups/reset", { method: "POST", headers: { "X-Nodal-Confirm": "backup-reset" }, body: JSON.stringify({}) }),
+    await request("/backups/reset", {
+      method: "POST",
+      headers: { "X-Nodal-Confirm": "backup-reset" },
+      body: JSON.stringify({}),
+    }),
   );
 }
 
 /** clearBackupPolicyQueue drops a paused policy's queued Run now and the backups its pause stopped. */
-export async function clearBackupPolicyQueue(id: string): Promise<{ cleared: number }> {
-  return readJson(await request(`/backups/policies/${id}/queue/clear`, { method: "POST", body: JSON.stringify({}) }));
+export async function clearBackupPolicyQueue(
+  id: string,
+): Promise<{ cleared: number }> {
+  return readJson(
+    await request(`/backups/policies/${id}/queue/clear`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  );
 }
 
-export async function runBackupPolicy(id: string): Promise<import("../generated/openapi").BackupRunListResponse> {
+export async function runBackupPolicy(
+  id: string,
+): Promise<import("../generated/openapi").BackupRunListResponse> {
   return readJson(
     await request(`/backups/policies/${id}/run`, {
       method: "POST",
@@ -2050,67 +2655,116 @@ export async function runBackupPolicy(id: string): Promise<import("../generated/
   );
 }
 
-export async function listBackupRuns(): Promise<import("../generated/openapi").BackupRunListResponse> {
+export async function listBackupRuns(): Promise<
+  import("../generated/openapi").BackupRunListResponse
+> {
   return readJson(await request("/backups/runs"));
 }
 
-export async function listBackupArtifacts(): Promise<import("../generated/openapi").BackupArtifactListResponse> {
+export async function listBackupArtifacts(): Promise<
+  import("../generated/openapi").BackupArtifactListResponse
+> {
   return readJson(await request("/backups/artifacts"));
 }
 
-export async function getBackupWorkspace(): Promise<import("../generated/openapi").BackupWorkspace> {
+export async function getBackupWorkspace(): Promise<
+  import("../generated/openapi").BackupWorkspace
+> {
   return readJson(await request("/backups/workspace"));
 }
 
-export async function getBackupStorage(): Promise<import("../generated/openapi").BackupStorageReport> {
+export async function getBackupStorage(): Promise<
+  import("../generated/openapi").BackupStorageReport
+> {
   return readJson(await request("/backups/storage"));
 }
 
-export async function runBackupMaintenance(): Promise<import("../generated/openapi").BackupMaintenanceResponse> {
-  return readJson(await request("/backups/workspace/maintenance", { method: "POST", body: "{}" }));
+export async function runBackupMaintenance(): Promise<
+  import("../generated/openapi").BackupMaintenanceResponse
+> {
+  return readJson(
+    await request("/backups/workspace/maintenance", {
+      method: "POST",
+      body: "{}",
+    }),
+  );
 }
 
 export async function relocateBackupRepository(
   body: import("../generated/openapi").BackupRelocateRequest,
 ): Promise<import("../generated/openapi").BackupRelocateResponse> {
-  return readJson(await request("/backups/workspace/relocate", { method: "POST", body: JSON.stringify(body) }));
+  return readJson(
+    await request("/backups/workspace/relocate", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 /** deleteBackupArtifact deletes one backup; forget removes the record even when its data cannot be reached. */
-export async function deleteBackupArtifact(id: string, forget = false): Promise<void> {
+export async function deleteBackupArtifact(
+  id: string,
+  forget = false,
+): Promise<void> {
   const headers = new Headers();
   headers.set("X-Nodal-Confirm", "delete-backup");
-  const res = await request(`/backups/artifacts/${encodeURIComponent(id)}${forget ? "?forget=true" : ""}`, { method: "DELETE", headers });
+  const res = await request(
+    `/backups/artifacts/${encodeURIComponent(id)}${forget ? "?forget=true" : ""}`,
+    { method: "DELETE", headers },
+  );
   if (!res.ok) {
     throw new ApiError(res.status, await readErrorMessage(res));
   }
 }
 
 /** purgeDeletedWorkloadBackups deletes every backup whose workload no longer exists. */
-export async function purgeDeletedWorkloadBackups(): Promise<{ deleted?: number; data_unreachable?: number; protected_kept?: number }> {
+export async function purgeDeletedWorkloadBackups(): Promise<{
+  deleted?: number;
+  data_unreachable?: number;
+  protected_kept?: number;
+}> {
   const headers = new Headers();
   headers.set("X-Nodal-Confirm", "delete-backup");
-  return readJson(await request("/backups/deleted-workloads/purge", { method: "POST", headers, body: "{}" }));
+  return readJson(
+    await request("/backups/deleted-workloads/purge", {
+      method: "POST",
+      headers,
+      body: "{}",
+    }),
+  );
 }
 
 /** deleteBackupTargetWithBackups deletes a target and every backup on it. */
 export async function deleteBackupTargetWithBackups(id: string): Promise<void> {
   const headers = new Headers();
   headers.set("X-Nodal-Confirm", "delete-backup");
-  const res = await request(`/backups/targets/${encodeURIComponent(id)}?delete_backups=true`, { method: "DELETE", headers });
+  const res = await request(
+    `/backups/targets/${encodeURIComponent(id)}?delete_backups=true`,
+    { method: "DELETE", headers },
+  );
   if (!res.ok) {
     throw new ApiError(res.status, await readErrorMessage(res));
   }
 }
 
-export async function listBackupLocations(): Promise<import("../generated/openapi").BackupLocationListResponse> {
+export async function listBackupLocations(): Promise<
+  import("../generated/openapi").BackupLocationListResponse
+> {
   return readJson(await request("/backups/locations"));
 }
 
-export async function exportBackupKey(): Promise<import("../generated/openapi").BackupKeyExportResponse> {
+export async function exportBackupKey(): Promise<
+  import("../generated/openapi").BackupKeyExportResponse
+> {
   const headers = new Headers();
   headers.set("X-Nodal-Confirm", "export-backup-key");
-  return readJson(await request("/backups/key/export", { method: "POST", headers, body: "{}" }));
+  return readJson(
+    await request("/backups/key/export", {
+      method: "POST",
+      headers,
+      body: "{}",
+    }),
+  );
 }
 
 export async function wipeBackupTarget(
@@ -2128,8 +2782,12 @@ export async function wipeBackupTarget(
   );
 }
 
-export async function runBackupVerify(): Promise<import("../generated/openapi").BackupVerifyResponse> {
-  return readJson(await request("/backups/workspace/verify", { method: "POST", body: "{}" }));
+export async function runBackupVerify(): Promise<
+  import("../generated/openapi").BackupVerifyResponse
+> {
+  return readJson(
+    await request("/backups/workspace/verify", { method: "POST", body: "{}" }),
+  );
 }
 
 export async function protectBackupArtifact(
@@ -2144,73 +2802,138 @@ export async function protectBackupArtifact(
   );
 }
 
-export async function getBackupTargetUsage(id: string): Promise<import("../generated/openapi").BackupTargetUsageResponse> {
-  return readJson(await request(`/backups/targets/${encodeURIComponent(id)}/usage`));
+export async function getBackupTargetUsage(
+  id: string,
+): Promise<import("../generated/openapi").BackupTargetUsageResponse> {
+  return readJson(
+    await request(`/backups/targets/${encodeURIComponent(id)}/usage`),
+  );
 }
 
-export async function listWorkloadBackupFiles(id: string, path: string): Promise<import("../generated/openapi").WorkloadFileListing> {
-  return readJson(await request(`/workloads/${encodeURIComponent(id)}/backup-files?path=${encodeURIComponent(path)}`));
+export async function listWorkloadBackupFiles(
+  id: string,
+  path: string,
+): Promise<import("../generated/openapi").WorkloadFileListing> {
+  return readJson(
+    await request(
+      `/workloads/${encodeURIComponent(id)}/backup-files?path=${encodeURIComponent(path)}`,
+    ),
+  );
 }
 
-export async function getWorkloadBackupRules(id: string): Promise<import("../generated/openapi").WorkloadBackupRules> {
-  return readJson(await request(`/workloads/${encodeURIComponent(id)}/backup-rules`));
+export async function getWorkloadBackupRules(
+  id: string,
+): Promise<import("../generated/openapi").WorkloadBackupRules> {
+  return readJson(
+    await request(`/workloads/${encodeURIComponent(id)}/backup-rules`),
+  );
 }
 
 export async function putWorkloadBackupRules(
   id: string,
   rules: { skip: string[]; keep: string[] },
 ): Promise<import("../generated/openapi").WorkloadBackupRules> {
-  return readJson(await request(`/workloads/${encodeURIComponent(id)}/backup-rules`, { method: "PUT", body: JSON.stringify(rules) }));
+  return readJson(
+    await request(`/workloads/${encodeURIComponent(id)}/backup-rules`, {
+      method: "PUT",
+      body: JSON.stringify(rules),
+    }),
+  );
 }
 
 /** deleteWorkloadBackups deletes every backup of a workload, here and offsite. */
 export async function deleteWorkloadBackups(
   id: string,
   includeProtected = false,
-): Promise<{ deleted?: number; data_unreachable?: number; protected_kept?: number; failed?: number }> {
+): Promise<{
+  deleted?: number;
+  data_unreachable?: number;
+  protected_kept?: number;
+  failed?: number;
+}> {
   const headers = new Headers();
   headers.set("X-Nodal-Confirm", "delete-backup");
   const q = includeProtected ? "?include_protected=true" : "";
-  return readJson(await request(`/backups/workloads/${encodeURIComponent(id)}/delete${q}`, { method: "POST", headers }));
+  return readJson(
+    await request(`/backups/workloads/${encodeURIComponent(id)}/delete${q}`, {
+      method: "POST",
+      headers,
+    }),
+  );
 }
 
-export async function getLiveUpdates(): Promise<import("../generated/openapi").LiveUpdateStatus> {
+export async function getLiveUpdates(): Promise<
+  import("../generated/openapi").LiveUpdateStatus
+> {
   return readJson(await request("/live-updates"));
 }
 
 /** uploadLiveUpdateBundle queues a signed bundle; the host verifies it first. */
-export async function uploadLiveUpdateBundle(file: Blob): Promise<import("../generated/openapi").LiveUpdateQueued> {
+export async function uploadLiveUpdateBundle(
+  file: Blob,
+): Promise<import("../generated/openapi").LiveUpdateQueued> {
   const headers = new Headers({ "Content-Type": "application/octet-stream" });
-  return readJson(await request("/live-updates/bundles", { method: "POST", body: file, headers }));
+  return readJson(
+    await request("/live-updates/bundles", {
+      method: "POST",
+      body: file,
+      headers,
+    }),
+  );
 }
 
 export async function rollbackLiveUpdate(): Promise<{ requested?: boolean }> {
   return readJson(await request("/live-updates/rollback", { method: "POST" }));
 }
 
-export async function getPlatformBackup(): Promise<import("../generated/openapi").PlatformBackupStatus> {
+export async function getPlatformBackup(): Promise<
+  import("../generated/openapi").PlatformBackupStatus
+> {
   return readJson(await request("/platform-backup"));
 }
 
 export async function updatePlatformBackup(
   body: import("../generated/openapi").PlatformBackupUpdate,
 ): Promise<import("../generated/openapi").PlatformBackupStatus> {
-  return readJson(await request("/platform-backup", { method: "PATCH", body: JSON.stringify(body) }));
+  return readJson(
+    await request("/platform-backup", {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
-export async function runPlatformBackup(): Promise<import("../generated/openapi").PlatformBackupStatus> {
+export async function runPlatformBackup(): Promise<
+  import("../generated/openapi").PlatformBackupStatus
+> {
   return readJson(await request("/platform-backup/run", { method: "POST" }));
 }
 
-export async function verifyPlatformBackup(deep: boolean): Promise<import("../generated/openapi").PlatformBackupStatus> {
-  return readJson(await request("/platform-backup/verify", { method: "POST", body: JSON.stringify({ deep }) }));
+export async function verifyPlatformBackup(
+  deep: boolean,
+): Promise<import("../generated/openapi").PlatformBackupStatus> {
+  return readJson(
+    await request("/platform-backup/verify", {
+      method: "POST",
+      body: JSON.stringify({ deep }),
+    }),
+  );
 }
 
-export async function rotatePlatformBackupKey(password: string): Promise<import("../generated/openapi").PlatformBackupStatus> {
-  return readJson(await request("/platform-backup/rotate", { method: "POST", body: JSON.stringify({ password }) }));
+export async function rotatePlatformBackupKey(
+  password: string,
+): Promise<import("../generated/openapi").PlatformBackupStatus> {
+  return readJson(
+    await request("/platform-backup/rotate", {
+      method: "POST",
+      body: JSON.stringify({ password }),
+    }),
+  );
 }
 
-export async function getRecovery(): Promise<import("../generated/openapi").RecoveryWorkloads> {
+export async function getRecovery(): Promise<
+  import("../generated/openapi").RecoveryWorkloads
+> {
   return readJson(await request("/recovery"));
 }
 
@@ -2219,11 +2942,16 @@ export async function restoreRecoveredWorkload(
   approvals: import("../generated/openapi").RecoveryApprovals = {},
 ): Promise<import("../generated/openapi").RecoveryWorkloads> {
   return readJson(
-    await request(`/recovery/workloads/${encodeURIComponent(id)}/restore`, { method: "POST", body: JSON.stringify(approvals) }),
+    await request(`/recovery/workloads/${encodeURIComponent(id)}/restore`, {
+      method: "POST",
+      body: JSON.stringify(approvals),
+    }),
   );
 }
 
-export async function listBackupWorkloadOptions(): Promise<import("../generated/openapi").BackupWorkloadOptionsList> {
+export async function listBackupWorkloadOptions(): Promise<
+  import("../generated/openapi").BackupWorkloadOptionsList
+> {
   return readJson(await request("/backups/workload-options"));
 }
 
@@ -2232,11 +2960,16 @@ export async function setBackupWorkloadOptions(
   body: import("../generated/openapi").BackupWorkloadOptions,
 ): Promise<import("../generated/openapi").BackupWorkloadOptions> {
   return readJson(
-    await request(`/backups/workload-options/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
+    await request(`/backups/workload-options/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
   );
 }
 
-export async function listBackupGitHolds(): Promise<import("../generated/openapi").BackupGitHoldListResponse> {
+export async function listBackupGitHolds(): Promise<
+  import("../generated/openapi").BackupGitHoldListResponse
+> {
   return readJson(await request("/backups/git-holds"));
 }
 
@@ -2263,7 +2996,9 @@ export async function patchBackupWorkspace(
   );
 }
 
-export async function listBackupRestorePoints(): Promise<import("../generated/openapi").BackupRestorePointListResponse> {
+export async function listBackupRestorePoints(): Promise<
+  import("../generated/openapi").BackupRestorePointListResponse
+> {
   return readJson(await request("/backups/restore-points"));
 }
 
@@ -2306,7 +3041,9 @@ export async function restoreBackupArtifact(
   );
 }
 
-export async function exportBackupDR(): Promise<import("../generated/openapi").DRExportResponse> {
+export async function exportBackupDR(): Promise<
+  import("../generated/openapi").DRExportResponse
+> {
   return readJson(await request("/backups/dr-export"));
 }
 
@@ -2334,11 +3071,15 @@ export async function restoreBackupFile(
   );
 }
 
-export async function getUpdates(): Promise<import("../generated/openapi").UpdateStatus> {
+export async function getUpdates(): Promise<
+  import("../generated/openapi").UpdateStatus
+> {
   return readJson(await request("/updates"));
 }
 
-export async function checkUpdates(): Promise<import("../generated/openapi").UpdatePreview> {
+export async function checkUpdates(): Promise<
+  import("../generated/openapi").UpdatePreview
+> {
   return readJson(
     await request("/updates/check", {
       method: "POST",
@@ -2347,7 +3088,9 @@ export async function checkUpdates(): Promise<import("../generated/openapi").Upd
   );
 }
 
-export async function preflightUpdates(): Promise<import("../generated/openapi").UpdatePreflight> {
+export async function preflightUpdates(): Promise<
+  import("../generated/openapi").UpdatePreflight
+> {
   return readJson(
     await request("/updates/preflight", {
       method: "POST",
@@ -2356,7 +3099,9 @@ export async function preflightUpdates(): Promise<import("../generated/openapi")
   );
 }
 
-export async function checkpointUpdates(): Promise<import("../generated/openapi").UpdateCheckpoint> {
+export async function checkpointUpdates(): Promise<
+  import("../generated/openapi").UpdateCheckpoint
+> {
   return readJson(
     await request("/updates/checkpoint", {
       method: "POST",
@@ -2407,41 +3152,67 @@ export async function rollbackUpdates(
   );
 }
 
-export async function verifyMfa(body: import("../generated/openapi").MFAVerifyRequest) {
+export async function verifyMfa(
+  body: import("../generated/openapi").MFAVerifyRequest,
+) {
   return readJson<MeResponse>(
-    await request("/auth/mfa/verify", { method: "POST", body: JSON.stringify(body) }),
+    await request("/auth/mfa/verify", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   );
 }
 
 // ---- Account self-service ----
 
-export async function getMyProfile(): Promise<import("../generated/openapi").AccountProfile> {
+export async function getMyProfile(): Promise<
+  import("../generated/openapi").AccountProfile
+> {
   return readJson(await request("/me/profile"));
 }
 
 export async function patchMyProfile(
   body: import("../generated/openapi").AccountProfilePatch,
 ): Promise<import("../generated/openapi").AccountProfile> {
-  return readJson(await request("/me/profile", { method: "PATCH", body: JSON.stringify(body) }));
+  return readJson(
+    await request("/me/profile", {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
-export async function changeMyPassword(body: import("../generated/openapi").PasswordChangeRequest): Promise<void> {
-  const res = await request("/me/password", { method: "POST", body: JSON.stringify(body) });
+export async function changeMyPassword(
+  body: import("../generated/openapi").PasswordChangeRequest,
+): Promise<void> {
+  const res = await request("/me/password", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
   if (!res.ok) {
     await readJson(res);
   }
 }
 
 export async function signOutOtherSessions(): Promise<void> {
-  const res = await request("/me/sessions/revoke-others", { method: "POST", body: "{}" });
+  const res = await request("/me/sessions/revoke-others", {
+    method: "POST",
+    body: "{}",
+  });
   if (!res.ok) {
     await readJson(res);
   }
 }
 
-export async function putMyAvatar(image: Blob): Promise<import("../generated/openapi").AccountProfile> {
+export async function putMyAvatar(
+  image: Blob,
+): Promise<import("../generated/openapi").AccountProfile> {
   return readJson(
-    await request("/me/avatar", { method: "PUT", body: image, headers: { "Content-Type": image.type || "image/png" } }),
+    await request("/me/avatar", {
+      method: "PUT",
+      body: image,
+      headers: { "Content-Type": image.type || "image/png" },
+    }),
   );
 }
 
@@ -2454,43 +3225,71 @@ export async function deleteMyAvatar(): Promise<void> {
 
 /** avatarURL is a user's picture, versioned so a new upload shows at once. */
 export function avatarURL(userID: string, updatedAt?: string): string | null {
-  return updatedAt ? `${API_PREFIX}/users/${encodeURIComponent(userID)}/avatar?v=${encodeURIComponent(updatedAt)}` : null;
+  return updatedAt
+    ? `${API_PREFIX}/users/${encodeURIComponent(userID)}/avatar?v=${encodeURIComponent(updatedAt)}`
+    : null;
 }
 
-export async function disableMyMfa(body: import("../generated/openapi").MFADisableRequest): Promise<void> {
-  const res = await request("/me/mfa/disable", { method: "POST", body: JSON.stringify(body) });
+export async function disableMyMfa(
+  body: import("../generated/openapi").MFADisableRequest,
+): Promise<void> {
+  const res = await request("/me/mfa/disable", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
   if (!res.ok) {
     await readJson(res);
   }
 }
 
-export async function getMyIP(): Promise<import("../generated/openapi").ClientIPInfo> {
+export async function getMyIP(): Promise<
+  import("../generated/openapi").ClientIPInfo
+> {
   return readJson(await request("/me/ip"));
 }
 
-export async function getMyAllowlist(): Promise<import("../generated/openapi").IPAllowlist> {
+export async function getMyAllowlist(): Promise<
+  import("../generated/openapi").IPAllowlist
+> {
   return readJson(await request("/me/ip-allowlist"));
 }
 
 export async function putMyAllowlist(
   body: import("../generated/openapi").IPAllowlistInput,
 ): Promise<import("../generated/openapi").IPAllowlist> {
-  return readJson(await request("/me/ip-allowlist", { method: "PUT", body: JSON.stringify(body) }));
+  return readJson(
+    await request("/me/ip-allowlist", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
-export async function getUserAllowlist(id: string): Promise<import("../generated/openapi").IPAllowlist> {
-  return readJson(await request(`/users/${encodeURIComponent(id)}/ip-allowlist`));
+export async function getUserAllowlist(
+  id: string,
+): Promise<import("../generated/openapi").IPAllowlist> {
+  return readJson(
+    await request(`/users/${encodeURIComponent(id)}/ip-allowlist`),
+  );
 }
 
 export async function putUserAllowlist(
   id: string,
   body: import("../generated/openapi").IPAllowlistInput,
 ): Promise<import("../generated/openapi").IPAllowlist> {
-  return readJson(await request(`/users/${encodeURIComponent(id)}/ip-allowlist`, { method: "PUT", body: JSON.stringify(body) }));
+  return readJson(
+    await request(`/users/${encodeURIComponent(id)}/ip-allowlist`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export async function unlockUser(id: string): Promise<void> {
-  const res = await request(`/users/${encodeURIComponent(id)}/unlock`, { method: "POST", body: "{}" });
+  const res = await request(`/users/${encodeURIComponent(id)}/unlock`, {
+    method: "POST",
+    body: "{}",
+  });
   if (!res.ok) {
     await readJson(res);
   }
@@ -2507,18 +3306,27 @@ export async function resetUserMfa(id: string): Promise<void> {
   }
 }
 
-export async function getTrustedProxies(): Promise<import("../generated/openapi").TrustedProxies> {
+export async function getTrustedProxies(): Promise<
+  import("../generated/openapi").TrustedProxies
+> {
   return readJson(await request("/settings/trusted-proxies"));
 }
 
 export async function putTrustedProxies(
   body: import("../generated/openapi").TrustedProxiesInput,
 ): Promise<import("../generated/openapi").TrustedProxies> {
-  return readJson(await request("/settings/trusted-proxies", { method: "PUT", body: JSON.stringify(body) }));
+  return readJson(
+    await request("/settings/trusted-proxies", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export async function getMfa() {
-  return readJson<import("../generated/openapi").MFAStatus>(await request("/mfa"));
+  return readJson<import("../generated/openapi").MFAStatus>(
+    await request("/mfa"),
+  );
 }
 
 export async function enrollMfa() {
@@ -2529,13 +3337,18 @@ export async function enrollMfa() {
 
 export async function confirmMfa(code: string) {
   return readJson<import("../generated/openapi").MFAStatus>(
-    await request("/mfa/confirm", { method: "POST", body: JSON.stringify({ code }) }),
+    await request("/mfa/confirm", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
   );
 }
 
 export async function listAudit(limit?: number) {
   return readJson<import("../generated/openapi").AuditListResponse>(
-    await request(limit ? `/audit?limit=${encodeURIComponent(String(limit))}` : "/audit"),
+    await request(
+      limit ? `/audit?limit=${encodeURIComponent(String(limit))}` : "/audit",
+    ),
   );
 }
 
@@ -2577,11 +3390,16 @@ export async function createAPIToken(body: {
   preset?: string;
   ttl_hours?: number;
 }): Promise<CreatedAPIToken> {
-  return readJson<CreatedAPIToken>(await request("/tokens", { method: "POST", body: JSON.stringify(body) }));
+  return readJson<CreatedAPIToken>(
+    await request("/tokens", { method: "POST", body: JSON.stringify(body) }),
+  );
 }
 
 export async function revokeAPIToken(id: string): Promise<void> {
-  const res = await request("/tokens/revoke", { method: "POST", body: JSON.stringify({ id }) });
+  const res = await request("/tokens/revoke", {
+    method: "POST",
+    body: JSON.stringify({ id }),
+  });
   if (res.status === 204) {
     return;
   }
@@ -2591,23 +3409,44 @@ export async function revokeAPIToken(id: string): Promise<void> {
 }
 
 export async function deleteAPIToken(id: string): Promise<void> {
-  const res = await request(`/tokens/${encodeURIComponent(id)}`, { method: "DELETE" });
+  const res = await request(`/tokens/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
   if (!res.ok && res.status !== 204) {
     throw new ApiError(res.status, await readErrorMessage(res));
   }
 }
 
-export async function rollAPIToken(id: string): Promise<{ id: string; token: string; prefix: string }> {
-  return readJson(await request(`/tokens/${encodeURIComponent(id)}/roll`, { method: "POST" }));
+export async function rollAPIToken(
+  id: string,
+): Promise<{ id: string; token: string; prefix: string }> {
+  return readJson(
+    await request(`/tokens/${encodeURIComponent(id)}/roll`, { method: "POST" }),
+  );
 }
 
-export async function updateAPIToken(id: string, body: { name?: string; ttl_hours?: number }): Promise<APITokenItem> {
-  return readJson(await request(`/tokens/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }));
+export async function updateAPIToken(
+  id: string,
+  body: { name?: string; ttl_hours?: number },
+): Promise<APITokenItem> {
+  return readJson(
+    await request(`/tokens/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
-export type TokenUsageItem = { ip: string; first_at: string; last_at: string; count: number };
+export type TokenUsageItem = {
+  ip: string;
+  first_at: string;
+  last_at: string;
+  count: number;
+};
 
-export async function getAPITokenUsage(id: string): Promise<{ items: TokenUsageItem[] }> {
+export async function getAPITokenUsage(
+  id: string,
+): Promise<{ items: TokenUsageItem[] }> {
   return readJson(await request(`/tokens/${encodeURIComponent(id)}/usage`));
 }
 
@@ -2619,12 +3458,20 @@ export type ServicePrincipalItem = {
 };
 
 /** A place a service account is still associated; blocking ones stop a normal delete. */
-export type ServicePrincipalReference = { kind: "token" | "group" | "role" | string; id: string; label: string; blocking: boolean };
+export type ServicePrincipalReference = {
+  kind: "token" | "group" | "role" | string;
+  id: string;
+  label: string;
+  blocking: boolean;
+};
 
 export async function getServicePrincipalReferences(id: string) {
-  return readJson<{ id: string; name: string; references: ServicePrincipalReference[]; can_force: boolean }>(
-    await request(`/service-principals/${encodeURIComponent(id)}/references`),
-  );
+  return readJson<{
+    id: string;
+    name: string;
+    references: ServicePrincipalReference[];
+    can_force: boolean;
+  }>(await request(`/service-principals/${encodeURIComponent(id)}/references`));
 }
 
 /**
@@ -2633,8 +3480,14 @@ export async function getServicePrincipalReferences(id: string) {
  * ApiError.body.references; force (SuperAdmin only) deletes anyway and
  * removes every reference.
  */
-export async function deleteServicePrincipal(id: string, force = false): Promise<void> {
-  const res = await request(`/service-principals/${encodeURIComponent(id)}${force ? "?force=true" : ""}`, { method: "DELETE" });
+export async function deleteServicePrincipal(
+  id: string,
+  force = false,
+): Promise<void> {
+  const res = await request(
+    `/service-principals/${encodeURIComponent(id)}${force ? "?force=true" : ""}`,
+    { method: "DELETE" },
+  );
   if (res.status === 409) {
     // readJson throws with the body, so the caller gets the references.
     await readJson(res);
@@ -2643,7 +3496,9 @@ export async function deleteServicePrincipal(id: string, force = false): Promise
 }
 
 export async function listServicePrincipals() {
-  return readJson<{ items: ServicePrincipalItem[] }>(await request("/service-principals"));
+  return readJson<{ items: ServicePrincipalItem[] }>(
+    await request("/service-principals"),
+  );
 }
 
 export async function createServicePrincipal(body: {
@@ -2652,45 +3507,80 @@ export async function createServicePrincipal(body: {
   preset?: string;
   ttl_hours?: number;
 }) {
-  return readJson<ServicePrincipalItem & { token: string; permissions?: string[]; expires_at?: string; preset?: string }>(
-    await request("/service-principals", { method: "POST", body: JSON.stringify(body) }),
+  return readJson<
+    ServicePrincipalItem & {
+      token: string;
+      permissions?: string[];
+      expires_at?: string;
+      preset?: string;
+    }
+  >(
+    await request("/service-principals", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   );
 }
 
 export async function listGroups() {
-  return readJson<import("../generated/openapi").GroupListResponse>(await request("/groups"));
+  return readJson<import("../generated/openapi").GroupListResponse>(
+    await request("/groups"),
+  );
 }
 
 export async function createGroup(name: string) {
   return readJson<import("../generated/openapi").Group>(
-    await request("/groups", { method: "POST", body: JSON.stringify({ name }) }),
+    await request("/groups", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }),
   );
 }
 
 export async function addGroupMember(id: string, userId: string) {
   return readJson(
-    await request(`/groups/${id}/members`, { method: "POST", body: JSON.stringify({ user_id: userId }) }),
+    await request(`/groups/${id}/members`, {
+      method: "POST",
+      body: JSON.stringify({ user_id: userId }),
+    }),
   );
 }
 
 export async function bindGroupRole(id: string, role: string) {
   return readJson(
-    await request(`/groups/${id}/roles`, { method: "POST", body: JSON.stringify({ role }) }),
+    await request(`/groups/${id}/roles`, {
+      method: "POST",
+      body: JSON.stringify({ role }),
+    }),
   );
 }
 
 export async function listGpus() {
-  return readJson<import("../generated/openapi").GPUListResponse>(await request("/gpus"));
-}
-
-export async function assignGpu(body: import("../generated/openapi").GPUAssignRequest) {
-  return readJson<import("../generated/openapi").GPUAssignment>(
-    await request("/gpus/assign", { method: "POST", body: JSON.stringify(body) }),
+  return readJson<import("../generated/openapi").GPUListResponse>(
+    await request("/gpus"),
   );
 }
 
-export async function unassignGpu(id: string): Promise<import("../generated/openapi").GPUUnassignResponse> {
-  return readJson(await request("/gpus/unassign", { method: "POST", body: JSON.stringify({ id }) }));
+export async function assignGpu(
+  body: import("../generated/openapi").GPUAssignRequest,
+) {
+  return readJson<import("../generated/openapi").GPUAssignment>(
+    await request("/gpus/assign", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+export async function unassignGpu(
+  id: string,
+): Promise<import("../generated/openapi").GPUUnassignResponse> {
+  return readJson(
+    await request("/gpus/unassign", {
+      method: "POST",
+      body: JSON.stringify({ id }),
+    }),
+  );
 }
 
 export type VMTemplate = {
@@ -2705,13 +3595,21 @@ export async function listTemplates() {
   return readJson<{ items: VMTemplate[] }>(await request("/templates"));
 }
 
-export async function createTemplate(body: { workload_id: string; name?: string }) {
-  return readJson<VMTemplate>(await request("/templates", { method: "POST", body: JSON.stringify(body) }));
+export async function createTemplate(body: {
+  workload_id: string;
+  name?: string;
+}) {
+  return readJson<VMTemplate>(
+    await request("/templates", { method: "POST", body: JSON.stringify(body) }),
+  );
 }
 
 export async function deployTemplate(id: string, name?: string) {
   return readJson<import("./phase5").Workload>(
-    await request(`/templates/${id}/deploy`, { method: "POST", body: JSON.stringify({ name }) }),
+    await request(`/templates/${id}/deploy`, {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }),
   );
 }
 
@@ -2723,13 +3621,19 @@ export async function importWorkload(body: {
   firmware?: string;
 }) {
   return readJson<import("./phase5").Workload>(
-    await request("/workloads/import", { method: "POST", body: JSON.stringify(body) }),
+    await request("/workloads/import", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   );
 }
 
 export async function exportWorkload(id: string, displayName?: string) {
   return readJson<{ id: string; kind: string; display_name: string }>(
-    await request(`/workloads/${id}/export`, { method: "POST", body: JSON.stringify({ display_name: displayName }) }),
+    await request(`/workloads/${id}/export`, {
+      method: "POST",
+      body: JSON.stringify({ display_name: displayName }),
+    }),
   );
 }
 
@@ -2738,7 +3642,12 @@ export async function listMigrationAdapters() {
 }
 
 export async function listMigrationModes() {
-  return readJson<{ items: unknown[]; strategies?: unknown[]; source_safety?: string; source_policy?: string }>(await request("/migration/modes"));
+  return readJson<{
+    items: unknown[];
+    strategies?: unknown[];
+    source_safety?: string;
+    source_policy?: string;
+  }>(await request("/migration/modes"));
 }
 
 export async function listMigrationSources() {
@@ -2746,27 +3655,54 @@ export async function listMigrationSources() {
 }
 
 export async function createMigrationSource(body: Record<string, unknown>) {
-  return readJson<Record<string, unknown>>(await request("/migration/sources", { method: "POST", body: JSON.stringify(body) }));
+  return readJson<Record<string, unknown>>(
+    await request("/migration/sources", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export async function discoverMigrationSource(id: string) {
-  return readJson<Record<string, unknown>>(await request(`/migration/sources/${id}/discover`, { method: "POST", body: "{}" }));
+  return readJson<Record<string, unknown>>(
+    await request(`/migration/sources/${id}/discover`, {
+      method: "POST",
+      body: "{}",
+    }),
+  );
 }
 
 export async function analyzeMigration(body: Record<string, unknown>) {
-  return readJson<Record<string, unknown>>(await request("/migration/compatibility", { method: "POST", body: JSON.stringify(body) }));
+  return readJson<Record<string, unknown>>(
+    await request("/migration/compatibility", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export async function createMigrationPlan(body: Record<string, unknown>) {
-  return readJson<Record<string, unknown>>(await request("/migration/plans", { method: "POST", body: JSON.stringify(body) }));
+  return readJson<Record<string, unknown>>(
+    await request("/migration/plans", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export async function startMigrationJob(body: Record<string, unknown>) {
-  return readJson<Record<string, unknown>>(await request("/migration/jobs", { method: "POST", body: JSON.stringify(body) }));
+  return readJson<Record<string, unknown>>(
+    await request("/migration/jobs", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export async function getMigrationJob(id: string) {
-  return readJson<Record<string, unknown>>(await request(`/migration/jobs/${id}`));
+  return readJson<Record<string, unknown>>(
+    await request(`/migration/jobs/${id}`),
+  );
 }
 
 export async function listMigrationJobs() {
@@ -2774,35 +3710,69 @@ export async function listMigrationJobs() {
 }
 
 export async function cancelMigrationJob(id: string) {
-  return readJson<Record<string, unknown>>(await request(`/migration/jobs/${id}/cancel`, { method: "POST", body: "{}" }));
+  return readJson<Record<string, unknown>>(
+    await request(`/migration/jobs/${id}/cancel`, {
+      method: "POST",
+      body: "{}",
+    }),
+  );
 }
 
 export async function exportMigration(body: Record<string, unknown>) {
-  return readJson<Record<string, unknown>>(await request("/migration/export", { method: "POST", body: JSON.stringify(body) }));
+  return readJson<Record<string, unknown>>(
+    await request("/migration/export", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export async function importMigrationDisk(body: Record<string, unknown>) {
-  return readJson<Record<string, unknown>>(await request("/migration/import/disk", { method: "POST", body: JSON.stringify(body) }));
+  return readJson<Record<string, unknown>>(
+    await request("/migration/import/disk", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export async function importMigrationBundle(body: Record<string, unknown>) {
-  return readJson<Record<string, unknown>>(await request("/migration/import/bundle", { method: "POST", body: JSON.stringify(body) }));
+  return readJson<Record<string, unknown>>(
+    await request("/migration/import/bundle", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export async function retryMigrationJob(id: string) {
-  return readJson<Record<string, unknown>>(await request(`/migration/jobs/${id}/retry`, { method: "POST", body: "{}" }));
+  return readJson<Record<string, unknown>>(
+    await request(`/migration/jobs/${id}/retry`, {
+      method: "POST",
+      body: "{}",
+    }),
+  );
 }
 
 export async function getMigrationJobDiagnostics(id: string) {
-  return readJson<Record<string, unknown>>(await request(`/migration/jobs/${id}/diagnostics`));
+  return readJson<Record<string, unknown>>(
+    await request(`/migration/jobs/${id}/diagnostics`),
+  );
 }
 
 export async function getWorkloadMigrationDiagnostics(id: string) {
-  return readJson<Record<string, unknown>>(await request(`/workloads/${id}/migration-diagnostics`));
+  return readJson<Record<string, unknown>>(
+    await request(`/workloads/${id}/migration-diagnostics`),
+  );
 }
 
 export async function cleanupMigrationJob(id: string) {
-  return readJson<Record<string, unknown>>(await request(`/migration/jobs/${id}/cleanup`, { method: "POST", body: "{}" }));
+  return readJson<Record<string, unknown>>(
+    await request(`/migration/jobs/${id}/cleanup`, {
+      method: "POST",
+      body: "{}",
+    }),
+  );
 }
 
 export type USBDeviceRow = {
@@ -2814,21 +3784,40 @@ export type USBDeviceRow = {
 };
 
 export async function listNodeUSB(nodeId: string) {
-  return readJson<{ items: USBDeviceRow[] }>(await request(`/nodes/${nodeId}/usb`));
-}
-
-export async function listNodePCI(nodeId: string) {
-  return readJson<{ items: Array<{ id: string; vendor?: string; device?: string; class?: string; iommu_group?: string; claimed_by?: string }> }>(
-    await request(`/nodes/${nodeId}/pci`),
+  return readJson<{ items: USBDeviceRow[] }>(
+    await request(`/nodes/${nodeId}/usb`),
   );
 }
 
+export async function listNodePCI(nodeId: string) {
+  return readJson<{
+    items: Array<{
+      id: string;
+      vendor?: string;
+      device?: string;
+      class?: string;
+      iommu_group?: string;
+      claimed_by?: string;
+    }>;
+  }>(await request(`/nodes/${nodeId}/pci`));
+}
+
 export async function attachWorkloadUSB(id: string, address: string) {
-  return readJson(await request(`/workloads/${id}/usb`, { method: "POST", body: JSON.stringify({ address }) }));
+  return readJson(
+    await request(`/workloads/${id}/usb`, {
+      method: "POST",
+      body: JSON.stringify({ address }),
+    }),
+  );
 }
 
 export async function attachWorkloadPCI(id: string, pci: string) {
-  return readJson(await request(`/workloads/${id}/pci`, { method: "POST", body: JSON.stringify({ pci }) }));
+  return readJson(
+    await request(`/workloads/${id}/pci`, {
+      method: "POST",
+      body: JSON.stringify({ pci }),
+    }),
+  );
 }
 
 export type PhysicalDisk = {
@@ -2843,7 +3832,14 @@ export type PhysicalDisk = {
   transport?: string;
   rotational?: boolean | null;
   removable?: boolean | null;
-  partitions?: Array<{ kernel?: string; number?: number; size_bytes?: number; fs_type?: string; label?: string; mount_point?: string }>;
+  partitions?: Array<{
+    kernel?: string;
+    number?: number;
+    size_bytes?: number;
+    fs_type?: string;
+    label?: string;
+    mount_point?: string;
+  }>;
   fs_signatures?: string[];
   mounted?: string[];
   swap?: boolean;
@@ -2864,20 +3860,52 @@ export async function listPhysicalDisks(nodeId?: string) {
   return readJson<{ items: PhysicalDisk[] }>(await request(path));
 }
 
-export async function assignPhysicalDisk(body: { workload_id: string; device_id: string; role?: string; bus?: string; boot?: boolean }) {
-  return readJson(await request("/physical-disks/assign", { method: "POST", body: JSON.stringify(body) }));
+export async function assignPhysicalDisk(body: {
+  workload_id: string;
+  device_id: string;
+  role?: string;
+  bus?: string;
+  boot?: boolean;
+}) {
+  return readJson(
+    await request("/physical-disks/assign", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
-export async function unassignPhysicalDisk(body: { workload_id?: string; device_id: string }) {
-  return readJson(await request("/physical-disks/unassign", { method: "POST", body: JSON.stringify(body) }));
+export async function unassignPhysicalDisk(body: {
+  workload_id?: string;
+  device_id: string;
+}) {
+  return readJson(
+    await request("/physical-disks/unassign", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
-export async function attachWorkloadPhysicalDisk(id: string, body: { device_id: string; role?: string; bus?: string; boot?: boolean }) {
-  return readJson(await request(`/workloads/${id}/physical-disks`, { method: "POST", body: JSON.stringify(body) }));
+export async function attachWorkloadPhysicalDisk(
+  id: string,
+  body: { device_id: string; role?: string; bus?: string; boot?: boolean },
+) {
+  return readJson(
+    await request(`/workloads/${id}/physical-disks`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export async function removeWorkloadPhysicalDisk(id: string, deviceId: string) {
-  return readJson(await request(`/workloads/${id}/physical-disks/${encodeURIComponent(deviceId)}/remove`, { method: "POST" }));
+  return readJson(
+    await request(
+      `/workloads/${id}/physical-disks/${encodeURIComponent(deviceId)}/remove`,
+      { method: "POST" },
+    ),
+  );
 }
 
 export type ManagedUser = {
@@ -2922,7 +3950,15 @@ export type SecuritySettings = {
   recover_admin: string;
 };
 
-export async function listManagedUsers(opts: { q?: string; role?: string; status?: string; sort?: string; perPage?: number } = {}) {
+export async function listManagedUsers(
+  opts: {
+    q?: string;
+    role?: string;
+    status?: string;
+    sort?: string;
+    perPage?: number;
+  } = {},
+) {
   const params = new URLSearchParams();
   if (opts.q) params.set("q", opts.q);
   if (opts.perPage) params.set("per_page", String(opts.perPage));
@@ -2930,11 +3966,23 @@ export async function listManagedUsers(opts: { q?: string; role?: string; status
   if (opts.status) params.set("status", opts.status);
   if (opts.sort) params.set("sort", opts.sort);
   const suffix = params.toString() ? `?${params.toString()}` : "";
-  return readJson<{ items: ManagedUser[]; total: number; page: number; per_page: number }>(await request(`/users${suffix}`));
+  return readJson<{
+    items: ManagedUser[];
+    total: number;
+    page: number;
+    per_page: number;
+  }>(await request(`/users${suffix}`));
 }
 
-export async function createManagedUser(body: { username: string; password: string; display_name?: string; role?: string }) {
-  return readJson<ManagedUser>(await request("/users", { method: "POST", body: JSON.stringify(body) }));
+export async function createManagedUser(body: {
+  username: string;
+  password: string;
+  display_name?: string;
+  role?: string;
+}) {
+  return readJson<ManagedUser>(
+    await request("/users", { method: "POST", body: JSON.stringify(body) }),
+  );
 }
 
 export async function patchManagedUser(
@@ -2954,11 +4002,20 @@ export async function patchManagedUser(
   if (confirm) {
     headers["X-Nodal-Confirm"] = confirm;
   }
-  return readJson<ManagedUser>(await request(`/users/${id}`, { method: "PATCH", body: JSON.stringify(body), headers }));
+  return readJson<ManagedUser>(
+    await request(`/users/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+      headers,
+    }),
+  );
 }
 
 export async function deleteManagedUser(id: string) {
-  const res = await request(`/users/${id}`, { method: "DELETE", headers: { "X-Nodal-Confirm": "delete-user" } });
+  const res = await request(`/users/${id}`, {
+    method: "DELETE",
+    headers: { "X-Nodal-Confirm": "delete-user" },
+  });
   if (res.status === 204) {
     return;
   }
@@ -2994,7 +4051,9 @@ export async function revokeManagedUserTokens(id: string) {
 }
 
 export async function listRoles() {
-  return readJson<{ items: RoleInfo[]; custom_roles: boolean }>(await request("/roles"));
+  return readJson<{ items: RoleInfo[]; custom_roles: boolean }>(
+    await request("/roles"),
+  );
 }
 
 export async function getSecuritySettings() {
@@ -3002,43 +4061,75 @@ export async function getSecuritySettings() {
 }
 
 export async function patchSecuritySettings(body: { mfa_required: boolean }) {
-  return readJson<SecuritySettings>(await request("/settings/security", { method: "PATCH", body: JSON.stringify(body) }));
+  return readJson<SecuritySettings>(
+    await request("/settings/security", {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 /**
  * Deletes a configurable resource. The server answers 409 with the reason
  * when something still depends on it.
  */
-export async function deleteResource(path: string, body?: Record<string, unknown>): Promise<void> {
-  const res = await request(path, { method: "DELETE", body: body ? JSON.stringify(body) : undefined });
+export async function deleteResource(
+  path: string,
+  body?: Record<string, unknown>,
+): Promise<void> {
+  const res = await request(path, {
+    method: "DELETE",
+    body: body ? JSON.stringify(body) : undefined,
+  });
   if (res.status === 204 || res.ok) {
     return;
   }
   throw new ApiError(res.status, await readErrorMessage(res));
 }
 
-export async function createRegistry(body: import("../generated/openapi").CreateRegistryRequest): Promise<Registry> {
-  return readJson(await request("/registries", { method: "POST", body: JSON.stringify(body) }));
+export async function createRegistry(
+  body: import("../generated/openapi").CreateRegistryRequest,
+): Promise<Registry> {
+  return readJson(
+    await request("/registries", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
-export async function listAIProviders(): Promise<import("../generated/openapi").AIProviderList> {
+export async function listAIProviders(): Promise<
+  import("../generated/openapi").AIProviderList
+> {
   return readJson(await request("/ai/providers"));
 }
 
 export async function createAIProvider(
   body: import("../generated/openapi").AIProviderCreateRequest,
 ): Promise<import("../generated/openapi").AIProvider> {
-  return readJson(await request("/ai/providers", { method: "POST", body: JSON.stringify(body) }));
+  return readJson(
+    await request("/ai/providers", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
-export async function listNodeGroups(): Promise<import("../generated/openapi").NodeGroupListResponse> {
+export async function listNodeGroups(): Promise<
+  import("../generated/openapi").NodeGroupListResponse
+> {
   return readJson(await request("/node-groups"));
 }
 
 export async function createNodeGroup(
   body: import("../generated/openapi").NodeGroupCreateRequest,
 ): Promise<import("../generated/openapi").NodeGroup> {
-  return readJson(await request("/node-groups", { method: "POST", body: JSON.stringify(body) }));
+  return readJson(
+    await request("/node-groups", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 // --- Docker bulk tasks, tunnels and JSON scripts ---
@@ -3073,7 +4164,14 @@ export type DockerTunnel = {
   health: string;
   reason?: string;
   ingress?: { hostname?: string; path?: string; service: string }[];
-  errors?: { origin?: string; hostname?: string; message: string; count: number; last?: string; recent?: number }[];
+  errors?: {
+    origin?: string;
+    hostname?: string;
+    message: string;
+    count: number;
+    last?: string;
+    recent?: number;
+  }[];
   links?: {
     origin: string;
     hostnames?: string[];
@@ -3088,15 +4186,29 @@ export type DockerTunnel = {
   }[];
 };
 
-export async function getDockerTunnels(refresh = false): Promise<{ items: DockerTunnel[]; supported: boolean }> {
-  return readJson(await request(refresh ? "/docker/tunnels?refresh=1" : "/docker/tunnels"));
+export async function getDockerTunnels(
+  refresh = false,
+): Promise<{ items: DockerTunnel[]; supported: boolean }> {
+  return readJson(
+    await request(refresh ? "/docker/tunnels?refresh=1" : "/docker/tunnels"),
+  );
 }
 
-export async function dockerTunnelAction(machineId: string, unit: string, action: "start" | "restart", approveHost = false): Promise<void> {
+export async function dockerTunnelAction(
+  machineId: string,
+  unit: string,
+  action: "start" | "restart",
+  approveHost = false,
+): Promise<void> {
   await readJson(
     await request("/docker/tunnels/action", {
       method: "POST",
-      body: JSON.stringify({ machine_id: machineId, unit, action, approve_host: approveHost }),
+      body: JSON.stringify({
+        machine_id: machineId,
+        unit,
+        action,
+        approve_host: approveHost,
+      }),
     }),
   );
 }
@@ -3107,20 +4219,37 @@ export async function dockerBulk(body: {
   project?: string;
   include_ignored?: boolean;
 }): Promise<OpsJob> {
-  return readJson(await request("/docker/bulk", { method: "POST", body: JSON.stringify(body) }));
+  return readJson(
+    await request("/docker/bulk", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 /** sendScript posts a JSON script; a 422 comes back as { valid: false, error }. */
-async function sendScript(path: string, script: unknown, dryRun: boolean): Promise<Record<string, unknown>> {
-  const res = await request(path, { method: "POST", body: JSON.stringify({ script, dry_run: dryRun }) });
+async function sendScript(
+  path: string,
+  script: unknown,
+  dryRun: boolean,
+): Promise<Record<string, unknown>> {
+  const res = await request(path, {
+    method: "POST",
+    body: JSON.stringify({ script, dry_run: dryRun }),
+  });
   if (res.status === 422) {
     return (await res.json()) as Record<string, unknown>;
   }
   return readJson(res);
 }
 
-export async function runDockerScript(script: unknown, dryRun: boolean): Promise<OpsJob & { error?: string }> {
-  return (await sendScript("/docker/script", script, dryRun)) as OpsJob & { error?: string };
+export async function runDockerScript(
+  script: unknown,
+  dryRun: boolean,
+): Promise<OpsJob & { error?: string }> {
+  return (await sendScript("/docker/script", script, dryRun)) as OpsJob & {
+    error?: string;
+  };
 }
 
 export async function getOpsJob(id: string): Promise<OpsJob> {
@@ -3131,26 +4260,52 @@ export async function listOpsJobs(): Promise<{ items: OpsJob[] }> {
   return readJson(await request("/ops/jobs"));
 }
 
-export type SavedScript = { id: string; kind: "docker" | "uptime"; name: string; body: string; created_by?: string; updated_at?: string };
+export type SavedScript = {
+  id: string;
+  kind: "docker" | "uptime";
+  name: string;
+  body: string;
+  created_by?: string;
+  updated_at?: string;
+};
 
-export async function listSavedScripts(kind: "docker" | "uptime"): Promise<{ items: SavedScript[] }> {
+export async function listSavedScripts(
+  kind: "docker" | "uptime",
+): Promise<{ items: SavedScript[] }> {
   return readJson(await request(`/scripts?kind=${kind}`));
 }
 
-export async function saveScript(body: { id?: string; kind: "docker" | "uptime"; name: string; body: string }): Promise<SavedScript> {
+export async function saveScript(body: {
+  id?: string;
+  kind: "docker" | "uptime";
+  name: string;
+  body: string;
+}): Promise<SavedScript> {
   const { id, ...rest } = body;
   return readJson(
-    await request(id ? `/scripts/${encodeURIComponent(id)}` : "/scripts", { method: id ? "PUT" : "POST", body: JSON.stringify(rest) }),
+    await request(id ? `/scripts/${encodeURIComponent(id)}` : "/scripts", {
+      method: id ? "PUT" : "POST",
+      body: JSON.stringify(rest),
+    }),
   );
 }
 
 export async function deleteSavedScript(id: string): Promise<void> {
-  await readJson(await request(`/scripts/${encodeURIComponent(id)}`, { method: "DELETE" }));
+  await readJson(
+    await request(`/scripts/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  );
 }
 
 // --- Uptime ---
 
-export type UptimeEvent = { at: string; ok: boolean; status_code: number; latency_ms: number; error?: string; action?: string };
+export type UptimeEvent = {
+  at: string;
+  ok: boolean;
+  status_code: number;
+  latency_ms: number;
+  error?: string;
+  action?: string;
+};
 export type UptimeMonitor = {
   id: string;
   name: string;
@@ -3184,25 +4339,45 @@ export type UptimeMonitorIn = {
   enabled: boolean;
 };
 
-export async function listUptimeMonitors(): Promise<{ items: UptimeMonitor[] }> {
+export async function listUptimeMonitors(): Promise<{
+  items: UptimeMonitor[];
+}> {
   return readJson(await request("/uptime/monitors"));
 }
 
-export async function saveUptimeMonitor(body: UptimeMonitorIn, id?: string): Promise<UptimeMonitor> {
+export async function saveUptimeMonitor(
+  body: UptimeMonitorIn,
+  id?: string,
+): Promise<UptimeMonitor> {
   return readJson(
-    await request(id ? `/uptime/monitors/${encodeURIComponent(id)}` : "/uptime/monitors", {
-      method: id ? "PUT" : "POST",
-      body: JSON.stringify(body),
-    }),
+    await request(
+      id ? `/uptime/monitors/${encodeURIComponent(id)}` : "/uptime/monitors",
+      {
+        method: id ? "PUT" : "POST",
+        body: JSON.stringify(body),
+      },
+    ),
   );
 }
 
 export async function deleteUptimeMonitor(id: string): Promise<void> {
-  await readJson(await request(`/uptime/monitors/${encodeURIComponent(id)}`, { method: "DELETE" }));
+  await readJson(
+    await request(`/uptime/monitors/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+  );
 }
 
-export async function checkUptimeMonitor(id: string, recover = false): Promise<UptimeMonitor> {
-  return readJson(await request(`/uptime/monitors/${encodeURIComponent(id)}/check${recover ? "?recover=true" : ""}`, { method: "POST" }));
+export async function checkUptimeMonitor(
+  id: string,
+  recover = false,
+): Promise<UptimeMonitor> {
+  return readJson(
+    await request(
+      `/uptime/monitors/${encodeURIComponent(id)}/check${recover ? "?recover=true" : ""}`,
+      { method: "POST" },
+    ),
+  );
 }
 
 export async function checkAllUptime(): Promise<OpsJob> {
@@ -3213,16 +4388,41 @@ export type UptimeImportResult = {
   valid: boolean;
   error?: string;
   dry_run?: boolean;
-  results?: { name: string; change: string; error?: string; check?: { ok: boolean; status_code: number; latency_ms: number; error?: string } }[];
+  results?: {
+    name: string;
+    change: string;
+    error?: string;
+    check?: {
+      ok: boolean;
+      status_code: number;
+      latency_ms: number;
+      error?: string;
+    };
+  }[];
 };
 
-export async function importUptime(script: unknown, dryRun: boolean): Promise<UptimeImportResult> {
-  return (await sendScript("/uptime/import", script, dryRun)) as UptimeImportResult;
+export async function importUptime(
+  script: unknown,
+  dryRun: boolean,
+): Promise<UptimeImportResult> {
+  return (await sendScript(
+    "/uptime/import",
+    script,
+    dryRun,
+  )) as UptimeImportResult;
 }
 
 // --- Cloudflare Tunnel Manager ---
 
-export type CfAccountScope = { id: string; name: string; zones: number; tunnels: boolean; dns: boolean; listed?: boolean; problems?: string[] };
+export type CfAccountScope = {
+  id: string;
+  name: string;
+  zones: number;
+  tunnels: boolean;
+  dns: boolean;
+  listed?: boolean;
+  problems?: string[];
+};
 export type CfCredential = {
   id: string;
   name: string;
@@ -3237,7 +4437,12 @@ export type CfCredential = {
   last_verified_at?: string;
   expires_at?: string;
 };
-export type CfZone = { id: string; name: string; status?: string; account?: { id: string; name: string } };
+export type CfZone = {
+  id: string;
+  name: string;
+  status?: string;
+  account?: { id: string; name: string };
+};
 export type CfAccount = {
   id: string;
   name: string;
@@ -3249,8 +4454,20 @@ export type CfAccount = {
   dns_reason?: string;
   dns_unreadable?: number;
 };
-export type CfConnector = { id: string; version: string; arch: string; run_at?: string; conns?: { colo_name: string; origin_ip: string }[] };
-export type CfLocalConnector = { machine_id: string; machine_name: string; unit: string; active: boolean; managed: boolean };
+export type CfConnector = {
+  id: string;
+  version: string;
+  arch: string;
+  run_at?: string;
+  conns?: { colo_name: string; origin_ip: string }[];
+};
+export type CfLocalConnector = {
+  machine_id: string;
+  machine_name: string;
+  unit: string;
+  active: boolean;
+  managed: boolean;
+};
 export type CfTunnel = {
   id: string;
   name: string;
@@ -3273,7 +4490,19 @@ export type CfOriginOptions = {
   disable_chunked_encoding?: boolean;
   connect_timeout_seconds?: number;
 };
-export type CfDNSPlan = { action: "create" | "ok" | "proxy" | "retarget" | "conflict" | "unavailable" | string; hostname: string; current_tunnel?: string; reason?: string };
+export type CfDNSPlan = {
+  action:
+    | "create"
+    | "ok"
+    | "proxy"
+    | "retarget"
+    | "conflict"
+    | "unavailable"
+    | string;
+  hostname: string;
+  current_tunnel?: string;
+  reason?: string;
+};
 export type CfRoute = {
   key: string;
   hostname: string;
@@ -3299,7 +4528,14 @@ export type CfDNSEntry = {
   zone_name: string;
   account_id: string;
   account_name: string;
-  record: { id: string; name: string; type: string; content: string; proxied: boolean; comment?: string };
+  record: {
+    id: string;
+    name: string;
+    type: string;
+    content: string;
+    proxied: boolean;
+    comment?: string;
+  };
   tunnel_id: string;
   tunnel_name?: string;
   status: "routed" | "no-route" | "unknown-tunnel" | string;
@@ -3314,7 +4550,12 @@ export type CfInventory = {
   dns: CfDNSEntry[] | null;
   errors: string[] | null;
 };
-export type CfRouteRef = { account_id: string; tunnel_id: string; hostname: string; path?: string };
+export type CfRouteRef = {
+  account_id: string;
+  tunnel_id: string;
+  hostname: string;
+  path?: string;
+};
 export type CfRouteIn = CfRouteRef & {
   protocol?: string;
   host?: string;
@@ -3326,41 +4567,95 @@ export type CfRouteIn = CfRouteRef & {
   workload_id?: string;
   original?: CfRouteRef;
 };
-export type CfRouteResult = { key: string; hostname: string; service: string; dns_action: string; replaced: boolean; warnings?: string[] };
-export type CfCheck = { area: "tunnel" | "dns" | "origin" | "public" | string; status: "ok" | "warn" | "fail" | "skip" | string; detail: string };
-export type CfMovePlan = { route: CfRoute; ok: boolean; blockers: string[]; warnings: string[] };
+export type CfRouteResult = {
+  key: string;
+  hostname: string;
+  service: string;
+  dns_action: string;
+  replaced: boolean;
+  warnings?: string[];
+};
+export type CfCheck = {
+  area: "tunnel" | "dns" | "origin" | "public" | string;
+  status: "ok" | "warn" | "fail" | "skip" | string;
+  detail: string;
+};
+export type CfMovePlan = {
+  route: CfRoute;
+  ok: boolean;
+  blockers: string[];
+  warnings: string[];
+};
 export type CfMachine = { id: string; name: string; kind: string };
 
-const json = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
+const json = (body: unknown): RequestInit => ({
+  method: "POST",
+  body: JSON.stringify(body),
+});
 
 export async function listCfCredentials(): Promise<{ items: CfCredential[] }> {
   return readJson(await request("/cloudflare/credentials"));
 }
-export async function addCfCredential(body: { name: string; token: string; account_id?: string }): Promise<CfCredential> {
+export async function addCfCredential(body: {
+  name: string;
+  token: string;
+  account_id?: string;
+}): Promise<CfCredential> {
   return readJson(await request("/cloudflare/credentials", json(body)));
 }
 export async function updateCfCredential(
   id: string,
-  body: { name?: string; token?: string; account_id?: string; allow_narrower?: boolean },
+  body: {
+    name?: string;
+    token?: string;
+    account_id?: string;
+    allow_narrower?: boolean;
+  },
 ): Promise<CfCredential> {
-  return readJson(await request(`/cloudflare/credentials/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }));
+  return readJson(
+    await request(`/cloudflare/credentials/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 export async function validateCfCredential(id: string): Promise<CfCredential> {
-  return readJson(await request(`/cloudflare/credentials/${encodeURIComponent(id)}/validate`, { method: "POST" }));
+  return readJson(
+    await request(
+      `/cloudflare/credentials/${encodeURIComponent(id)}/validate`,
+      { method: "POST" },
+    ),
+  );
 }
-export async function deleteCfCredential(id: string): Promise<{ deleted: boolean; note: string }> {
-  return readJson(await request(`/cloudflare/credentials/${encodeURIComponent(id)}`, { method: "DELETE" }));
+export async function deleteCfCredential(
+  id: string,
+): Promise<{ deleted: boolean; note: string }> {
+  return readJson(
+    await request(`/cloudflare/credentials/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+  );
 }
 export async function getCfInventory(refresh = false): Promise<CfInventory> {
-  return readJson(await request(refresh ? "/cloudflare/inventory?refresh=1" : "/cloudflare/inventory"));
+  return readJson(
+    await request(
+      refresh ? "/cloudflare/inventory?refresh=1" : "/cloudflare/inventory",
+    ),
+  );
 }
 
 /**
  * getCfInventoryIfChanged reads the inventory unless it still matches etag,
  * in which case it returns null and the server sends no body.
  */
-export async function getCfInventoryIfChanged(etag: string, refresh = false): Promise<{ inventory: CfInventory; etag: string } | null> {
-  const res = await request(refresh ? "/cloudflare/inventory?refresh=1" : "/cloudflare/inventory", etag ? { headers: { "If-None-Match": etag } } : {});
+export async function getCfInventoryIfChanged(
+  etag: string,
+  refresh = false,
+): Promise<{ inventory: CfInventory; etag: string } | null> {
+  const res = await request(
+    refresh ? "/cloudflare/inventory?refresh=1" : "/cloudflare/inventory",
+    etag ? { headers: { "If-None-Match": etag } } : {},
+  );
   if (res.status === 304) {
     return null;
   }
@@ -3368,7 +4663,14 @@ export async function getCfInventoryIfChanged(etag: string, refresh = false): Pr
   return { inventory, etag: res.headers.get("ETag") ?? "" };
 }
 
-export type CfGuidePermission = { id: string; scope: string; group: string; level: string; description: string; in_docs: boolean };
+export type CfGuidePermission = {
+  id: string;
+  scope: string;
+  group: string;
+  level: string;
+  description: string;
+  in_docs: boolean;
+};
 export type CfGuideUseCase = {
   id: string;
   title: string;
@@ -3392,19 +4694,49 @@ export type CfGuide = {
   error?: string;
 };
 export async function getCfPermissionsGuide(refresh = false): Promise<CfGuide> {
-  return readJson(await request(refresh ? "/cloudflare/permissions?refresh=1" : "/cloudflare/permissions"));
+  return readJson(
+    await request(
+      refresh ? "/cloudflare/permissions?refresh=1" : "/cloudflare/permissions",
+    ),
+  );
 }
-export async function listCfMachines(): Promise<{ items: CfMachine[]; supported: boolean }> {
+export async function listCfMachines(): Promise<{
+  items: CfMachine[];
+  supported: boolean;
+}> {
   return readJson(await request("/cloudflare/machines"));
 }
-export async function createCfTunnel(account_id: string, name: string): Promise<{ id: string; name: string }> {
-  return readJson(await request("/cloudflare/tunnels", json({ account_id, name })));
+export async function createCfTunnel(
+  account_id: string,
+  name: string,
+): Promise<{ id: string; name: string }> {
+  return readJson(
+    await request("/cloudflare/tunnels", json({ account_id, name })),
+  );
 }
-export async function renameCfTunnel(id: string, account_id: string, name: string): Promise<void> {
-  await readJson(await request(`/cloudflare/tunnels/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ account_id, name }) }));
+export async function renameCfTunnel(
+  id: string,
+  account_id: string,
+  name: string,
+): Promise<void> {
+  await readJson(
+    await request(`/cloudflare/tunnels/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ account_id, name }),
+    }),
+  );
 }
-export async function deleteCfTunnel(id: string, account_id: string, confirm: string): Promise<void> {
-  await readJson(await request(`/cloudflare/tunnels/${encodeURIComponent(id)}/delete`, json({ account_id, confirm })));
+export async function deleteCfTunnel(
+  id: string,
+  account_id: string,
+  confirm: string,
+): Promise<void> {
+  await readJson(
+    await request(
+      `/cloudflare/tunnels/${encodeURIComponent(id)}/delete`,
+      json({ account_id, confirm }),
+    ),
+  );
 }
 export async function cfConnectorAction(
   tunnelId: string,
@@ -3417,31 +4749,72 @@ export async function cfConnectorAction(
     approve_host?: boolean;
   },
 ): Promise<{ unit?: string; version?: string; message?: string }> {
-  return readJson(await request(`/cloudflare/tunnels/${encodeURIComponent(tunnelId)}/connectors`, json(body)));
+  return readJson(
+    await request(
+      `/cloudflare/tunnels/${encodeURIComponent(tunnelId)}/connectors`,
+      json(body),
+    ),
+  );
 }
 export async function upsertCfRoute(body: CfRouteIn): Promise<CfRouteResult> {
   return readJson(await request("/cloudflare/routes", json(body)));
 }
-export async function planCfRoute(body: CfRouteRef): Promise<{ zone: CfZone; plan: CfDNSPlan; remote_managed: boolean }> {
+export async function planCfRoute(
+  body: CfRouteRef,
+): Promise<{ zone: CfZone; plan: CfDNSPlan; remote_managed: boolean }> {
   return readJson(await request("/cloudflare/routes/plan", json(body)));
 }
-export async function setCfRouteEnabled(ref: CfRouteRef, enabled: boolean): Promise<void> {
-  await readJson(await request("/cloudflare/routes/enabled", json({ ...ref, enabled })));
+export async function setCfRouteEnabled(
+  ref: CfRouteRef,
+  enabled: boolean,
+): Promise<void> {
+  await readJson(
+    await request("/cloudflare/routes/enabled", json({ ...ref, enabled })),
+  );
 }
-export async function deleteCfRoute(ref: CfRouteRef, deleteDNS: boolean, confirm: string): Promise<{ note: string }> {
-  return readJson(await request("/cloudflare/routes/delete", json({ ...ref, delete_dns: deleteDNS, confirm })));
+export async function deleteCfRoute(
+  ref: CfRouteRef,
+  deleteDNS: boolean,
+  confirm: string,
+): Promise<{ note: string }> {
+  return readJson(
+    await request(
+      "/cloudflare/routes/delete",
+      json({ ...ref, delete_dns: deleteDNS, confirm }),
+    ),
+  );
 }
 export async function syncCfRouteIP(ref: CfRouteRef): Promise<CfRouteResult> {
   return readJson(await request("/cloudflare/routes/sync-ip", json(ref)));
 }
-export async function diagnoseCfRoute(ref: CfRouteRef): Promise<{ checks: CfCheck[]; summary: string }> {
+export async function diagnoseCfRoute(
+  ref: CfRouteRef,
+): Promise<{ checks: CfCheck[]; summary: string }> {
   return readJson(await request("/cloudflare/routes/diagnose", json(ref)));
 }
-export async function previewCfMove(routes: CfRouteRef[], dest_account_id: string, dest_tunnel_id: string): Promise<{ destination: { id: string; name: string }; items: CfMovePlan[] }> {
-  return readJson(await request("/cloudflare/move/preview", json({ routes, dest_account_id, dest_tunnel_id })));
+export async function previewCfMove(
+  routes: CfRouteRef[],
+  dest_account_id: string,
+  dest_tunnel_id: string,
+): Promise<{ destination: { id: string; name: string }; items: CfMovePlan[] }> {
+  return readJson(
+    await request(
+      "/cloudflare/move/preview",
+      json({ routes, dest_account_id, dest_tunnel_id }),
+    ),
+  );
 }
-export async function moveCfRoutes(routes: CfRouteRef[], dest_account_id: string, dest_tunnel_id: string): Promise<OpsJob> {
-  return readJson(await request("/cloudflare/move", json({ routes, dest_account_id, dest_tunnel_id, confirm: true })));
+export async function moveCfRoutes(
+  routes: CfRouteRef[],
+  dest_account_id: string,
+  dest_tunnel_id: string,
+): Promise<OpsJob> {
+  return readJson(
+    await request(
+      "/cloudflare/move",
+      json({ routes, dest_account_id, dest_tunnel_id, confirm: true }),
+    ),
+  );
 }
 export type CfWorkloadInfo = {
   routes: CfRoute[];
@@ -3451,11 +4824,23 @@ export type CfWorkloadInfo = {
   preferred?: { account_id: string; tunnel_id: string };
   current_ip?: string;
 };
-export async function getWorkloadCloudflare(id: string): Promise<CfWorkloadInfo> {
-  return readJson(await request(`/workloads/${encodeURIComponent(id)}/cloudflare`));
+export async function getWorkloadCloudflare(
+  id: string,
+): Promise<CfWorkloadInfo> {
+  return readJson(
+    await request(`/workloads/${encodeURIComponent(id)}/cloudflare`),
+  );
 }
-export async function publishWorkload(id: string, body: CfRouteIn): Promise<CfRouteResult> {
-  return readJson(await request(`/workloads/${encodeURIComponent(id)}/cloudflare/publish`, json(body)));
+export async function publishWorkload(
+  id: string,
+  body: CfRouteIn,
+): Promise<CfRouteResult> {
+  return readJson(
+    await request(
+      `/workloads/${encodeURIComponent(id)}/cloudflare/publish`,
+      json(body),
+    ),
+  );
 }
 
 // --- Reverse proxies (Caddy, Nginx) ---
@@ -3493,8 +4878,17 @@ export type ProxyInstance = {
   notes?: string[];
   workload?: { id: string; name: string };
 };
-export type ProxyMachine = { id: string; name: string; installed: boolean; can_apt: boolean };
-export type ProxyResult = { message?: string; output?: string; site?: ProxySite };
+export type ProxyMachine = {
+  id: string;
+  name: string;
+  installed: boolean;
+  can_apt: boolean;
+};
+export type ProxyResult = {
+  message?: string;
+  output?: string;
+  site?: ProxySite;
+};
 
 /** ProxyError carries the proxy's own validator output when a change is refused. */
 export class ProxyError extends ApiError {
@@ -3515,24 +4909,44 @@ async function readProxy<T>(res: Response): Promise<T> {
   } catch {
     // Not JSON.
   }
-  throw new ProxyError(res.status, body.error || `Request failed (${res.status})`, body.output ?? "");
+  throw new ProxyError(
+    res.status,
+    body.error || `Request failed (${res.status})`,
+    body.output ?? "",
+  );
 }
 
-export async function getProxies(kind: ProxyKind, refresh = false): Promise<{ instances: ProxyInstance[]; machines: ProxyMachine[] }> {
-  return readJson(await request(`/proxies/${kind}${refresh ? "?refresh=1" : ""}`));
+export async function getProxies(
+  kind: ProxyKind,
+  refresh = false,
+): Promise<{ instances: ProxyInstance[]; machines: ProxyMachine[] }> {
+  return readJson(
+    await request(`/proxies/${kind}${refresh ? "?refresh=1" : ""}`),
+  );
 }
-export async function upsertProxySite(kind: ProxyKind, body: { machine_id: string; previous?: string; site: Partial<ProxySite> }): Promise<ProxyResult> {
+export async function upsertProxySite(
+  kind: ProxyKind,
+  body: { machine_id: string; previous?: string; site: Partial<ProxySite> },
+): Promise<ProxyResult> {
   return readProxy(await request(`/proxies/${kind}/sites`, json(body)));
 }
-export async function deleteProxySite(kind: ProxyKind, machine_id: string, name: string): Promise<ProxyResult> {
-  return readProxy(await request(`/proxies/${kind}/sites/delete`, json({ machine_id, name })));
+export async function deleteProxySite(
+  kind: ProxyKind,
+  machine_id: string,
+  name: string,
+): Promise<ProxyResult> {
+  return readProxy(
+    await request(`/proxies/${kind}/sites/delete`, json({ machine_id, name })),
+  );
 }
 export async function proxyService(
   kind: ProxyKind,
   machine_id: string,
   action: "reload" | "restart" | "start" | "stop" | "validate" | "install",
 ): Promise<ProxyResult> {
-  return readProxy(await request(`/proxies/${kind}/service`, json({ machine_id, action })));
+  return readProxy(
+    await request(`/proxies/${kind}/service`, json({ machine_id, action })),
+  );
 }
 
 // --- CodeHold runners ---
@@ -3570,7 +4984,13 @@ export type CodeholdRunner = {
   state: "provisioning" | "running" | "stopped" | "error" | "removed" | string;
   error?: string;
   busy: number;
-  limits: { concurrency?: number; cpus?: number; memory_mb?: number; isolation?: string; image?: string };
+  limits: {
+    concurrency?: number;
+    cpus?: number;
+    memory_mb?: number;
+    isolation?: string;
+    image?: string;
+  };
   workload_id?: string;
   workload_name?: string;
   workload_ip?: string;
@@ -3603,7 +5023,9 @@ export type CodeholdStatus = {
 export async function getCodehold(): Promise<CodeholdStatus> {
   return readJson(await request("/codehold"));
 }
-export async function detectCodehold(): Promise<{ instances: CodeholdInstance[] | null }> {
+export async function detectCodehold(): Promise<{
+  instances: CodeholdInstance[] | null;
+}> {
   return readJson(await request("/codehold/detect", { method: "POST" }));
 }
 export async function connectCodehold(body: {
@@ -3619,22 +5041,41 @@ export async function connectCodehold(body: {
 export async function disconnectCodehold(): Promise<void> {
   await readJson(await request("/codehold/disconnect", { method: "POST" }));
 }
-export async function saveCodeholdSettings(body: CodeholdSettings): Promise<CodeholdSettings> {
-  return readJson(await request("/codehold/settings", { method: "PUT", body: JSON.stringify(body) }));
+export async function saveCodeholdSettings(
+  body: CodeholdSettings,
+): Promise<CodeholdSettings> {
+  return readJson(
+    await request("/codehold/settings", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 export async function retryCodeholdRunner(id: string): Promise<void> {
-  await readJson(await request(`/codehold/runners/${encodeURIComponent(id)}/retry`, { method: "POST" }));
+  await readJson(
+    await request(`/codehold/runners/${encodeURIComponent(id)}/retry`, {
+      method: "POST",
+    }),
+  );
 }
-export async function disableCodehold(body: { decisions?: Record<string, "stop" | "delete">; force?: boolean }): Promise<{
+export async function disableCodehold(body: {
+  decisions?: Record<string, "stop" | "delete">;
+  force?: boolean;
+}): Promise<{
   disabled: boolean;
   results?: { runner: string; action: string; ok: boolean; error?: string }[];
 }> {
   return readJson(await request("/codehold/disable", json(body)));
 }
-export async function getCodeholdPending(): Promise<{ items: CodeholdRunner[] }> {
+export async function getCodeholdPending(): Promise<{
+  items: CodeholdRunner[];
+}> {
   return readJson(await request("/codehold/pending"));
 }
-export async function actOnCodeholdPending(action: "keep" | "delete", ids?: string[]): Promise<{ done: number }> {
+export async function actOnCodeholdPending(
+  action: "keep" | "delete",
+  ids?: string[],
+): Promise<{ done: number }> {
   return readJson(await request("/codehold/pending", json({ action, ids })));
 }
 
@@ -3656,19 +5097,47 @@ export type WorkloadExtension = {
   message?: string;
   updated_at?: string;
 };
-export async function listWorkloadExtensions(id: string, refresh = false): Promise<{ items: WorkloadExtension[]; busy: boolean; note?: string; image_pin?: string }> {
-  return readJson(await request(`/workloads/${encodeURIComponent(id)}/extensions${refresh ? "?refresh=1" : ""}`));
+export async function listWorkloadExtensions(
+  id: string,
+  refresh = false,
+): Promise<{
+  items: WorkloadExtension[];
+  busy: boolean;
+  note?: string;
+  image_pin?: string;
+}> {
+  return readJson(
+    await request(
+      `/workloads/${encodeURIComponent(id)}/extensions${refresh ? "?refresh=1" : ""}`,
+    ),
+  );
 }
 export async function changeWorkloadExtensions(
   id: string,
-  body: { action: "install" | "update" | "reinstall"; extras?: string[]; all?: boolean },
+  body: {
+    action: "install" | "update" | "reinstall";
+    extras?: string[];
+    all?: boolean;
+  },
 ): Promise<{ started: boolean; extras: string[]; operation_id?: string }> {
-  return readJson(await request(`/workloads/${encodeURIComponent(id)}/extensions`, json(body)));
+  return readJson(
+    await request(
+      `/workloads/${encodeURIComponent(id)}/extensions`,
+      json(body),
+    ),
+  );
 }
 
 // --- Storage manager ---
 
-export type ScanTarget = { label: string; path: string; kind: "host" | "pool" | string; pool_id?: string; total_bytes?: number; used_bytes?: number };
+export type ScanTarget = {
+  label: string;
+  path: string;
+  kind: "host" | "pool" | string;
+  pool_id?: string;
+  total_bytes?: number;
+  used_bytes?: number;
+};
 export type ScanStatus = {
   id: string;
   root: string;
@@ -3683,7 +5152,13 @@ export type ScanStatus = {
   fs_total: number;
   fs_free: number;
 };
-export type ScanInsight = { purpose: string; importance: "low" | "review" | "important" | "critical" | string; confidence: "known" | "likely" | "unknown" | string; advice?: string; protected?: boolean };
+export type ScanInsight = {
+  purpose: string;
+  importance: "low" | "review" | "important" | "critical" | string;
+  confidence: "known" | "likely" | "unknown" | string;
+  advice?: string;
+  protected?: boolean;
+};
 export type ScanItem = {
   name: string;
   path: string;
@@ -3700,29 +5175,75 @@ export type ScanItem = {
   other?: { count: number; size: number };
   insight: ScanInsight;
 };
-export async function listScanTargets(): Promise<{ items: ScanTarget[]; can_delete: boolean; can_override?: boolean }> {
+export async function listScanTargets(): Promise<{
+  items: ScanTarget[];
+  can_delete: boolean;
+  can_override?: boolean;
+}> {
   return readJson(await request("/storage/scan/targets"));
 }
-export async function startStorageScan(path: string, oneFilesystem = true): Promise<ScanStatus> {
-  return readJson(await request("/storage/scan", json({ path, one_filesystem: oneFilesystem })));
+export async function startStorageScan(
+  path: string,
+  oneFilesystem = true,
+): Promise<ScanStatus> {
+  return readJson(
+    await request(
+      "/storage/scan",
+      json({ path, one_filesystem: oneFilesystem }),
+    ),
+  );
 }
-export async function getStorageScan(id: string, path = ""): Promise<{ scan: ScanStatus; path: string; node?: ScanItem; items?: ScanItem[] }> {
-  return readJson(await request(`/storage/scan/${encodeURIComponent(id)}?path=${encodeURIComponent(path)}`));
+export async function getStorageScan(
+  id: string,
+  path = "",
+): Promise<{
+  scan: ScanStatus;
+  path: string;
+  node?: ScanItem;
+  items?: ScanItem[];
+}> {
+  return readJson(
+    await request(
+      `/storage/scan/${encodeURIComponent(id)}?path=${encodeURIComponent(path)}`,
+    ),
+  );
 }
 export async function cancelStorageScan(id: string): Promise<ScanStatus> {
-  return readJson(await request(`/storage/scan/${encodeURIComponent(id)}/cancel`, { method: "POST" }));
+  return readJson(
+    await request(`/storage/scan/${encodeURIComponent(id)}/cancel`, {
+      method: "POST",
+    }),
+  );
 }
 export async function deleteScannedItems(
   id: string,
   items: string[],
   override = false,
-): Promise<{ results: { path: string; deleted: boolean; freed: number; error?: string }[]; deleted: number; freed_bytes: number }> {
-  return readJson(await request(`/storage/scan/${encodeURIComponent(id)}/delete`, json({ items, confirm: `delete ${items.length}`, ...(override ? { override: true } : {}) })));
+): Promise<{
+  results: { path: string; deleted: boolean; freed: number; error?: string }[];
+  deleted: number;
+  freed_bytes: number;
+}> {
+  return readJson(
+    await request(
+      `/storage/scan/${encodeURIComponent(id)}/delete`,
+      json({
+        items,
+        confirm: `delete ${items.length}`,
+        ...(override ? { override: true } : {}),
+      }),
+    ),
+  );
 }
 
 // --- CodeHold CLI ("ch") in system containers ---
 
-export type CodeholdCLISettings = { url: string; auto_install: boolean; concurrency: number; timeout_seconds: number };
+export type CodeholdCLISettings = {
+  url: string;
+  auto_install: boolean;
+  concurrency: number;
+  timeout_seconds: number;
+};
 
 export type CodeholdCLITarget = {
   workload_id: string;
@@ -3731,7 +5252,13 @@ export type CodeholdCLITarget = {
   installed: boolean;
   version?: string;
   plan?: "install" | "update" | "skip" | "unknown";
-  outcome?: "installed" | "updated" | "current" | "failed" | "not_running" | "unsupported";
+  outcome?:
+    | "installed"
+    | "updated"
+    | "current"
+    | "failed"
+    | "not_running"
+    | "unsupported";
   reason?: string;
   done: boolean;
 };
@@ -3753,11 +5280,21 @@ export type CodeholdCLIRollout = {
   summary: Record<string, number>;
 };
 
-export async function getCodeholdCLI(): Promise<{ settings: CodeholdCLISettings; rollout: CodeholdCLIRollout | null }> {
+export async function getCodeholdCLI(): Promise<{
+  settings: CodeholdCLISettings;
+  rollout: CodeholdCLIRollout | null;
+}> {
   return readJson(await request("/codehold-cli"));
 }
-export async function saveCodeholdCLISettings(body: Partial<CodeholdCLISettings>): Promise<{ settings: CodeholdCLISettings }> {
-  return readJson(await request("/codehold-cli/settings", { method: "PUT", body: JSON.stringify(body) }));
+export async function saveCodeholdCLISettings(
+  body: Partial<CodeholdCLISettings>,
+): Promise<{ settings: CodeholdCLISettings }> {
+  return readJson(
+    await request("/codehold-cli/settings", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 export async function startCodeholdCLIRollout(body: {
   dry_run?: boolean;
@@ -3769,31 +5306,73 @@ export async function startCodeholdCLIRollout(body: {
 }): Promise<{ rollout: CodeholdCLIRollout }> {
   return readJson(await request("/codehold-cli/rollout", json(body)));
 }
-export async function getCodeholdCLIRollout(): Promise<{ rollout: CodeholdCLIRollout | null }> {
+export async function getCodeholdCLIRollout(): Promise<{
+  rollout: CodeholdCLIRollout | null;
+}> {
   return readJson(await request("/codehold-cli/rollout"));
 }
 
-export type R2Bucket = { name: string; creation_date?: string; location?: string; storage_class?: string };
-export type R2Account = { account_id: string; account_name: string; buckets: R2Bucket[]; error?: string };
+export type R2Bucket = {
+  name: string;
+  creation_date?: string;
+  location?: string;
+  storage_class?: string;
+};
+export type R2Account = {
+  account_id: string;
+  account_name: string;
+  buckets: R2Bucket[];
+  error?: string;
+};
 export async function listR2Buckets(): Promise<{ accounts: R2Account[] }> {
   return readJson(await request("/cloudflare/r2/buckets"));
 }
-export async function createR2Bucket(account_id: string, name: string, location: string): Promise<R2Bucket> {
-  return readJson(await request("/cloudflare/r2/buckets", json({ account_id, name, location })));
+export async function createR2Bucket(
+  account_id: string,
+  name: string,
+  location: string,
+): Promise<R2Bucket> {
+  return readJson(
+    await request(
+      "/cloudflare/r2/buckets",
+      json({ account_id, name, location }),
+    ),
+  );
 }
-export async function deleteR2Bucket(account_id: string, name: string): Promise<void> {
-  await readJson(await request("/cloudflare/r2/buckets/delete", json({ account_id, name })));
+export async function deleteR2Bucket(
+  account_id: string,
+  name: string,
+): Promise<void> {
+  await readJson(
+    await request("/cloudflare/r2/buckets/delete", json({ account_id, name })),
+  );
 }
 /** attachTerminalSession reattaches to a running shell. With ifFree it fails
  * (409) rather than take the shell from a window that is using it. */
-export async function attachTerminalSession(id: string, ifFree = false): Promise<import("./phase6").IOSession> {
-  return readJson(await request(`/io/sessions/${encodeURIComponent(id)}/attach${ifFree ? "?if_free=1" : ""}`, { method: "POST" }));
+export async function attachTerminalSession(
+  id: string,
+  ifFree = false,
+): Promise<import("./phase6").IOSession> {
+  return readJson(
+    await request(
+      `/io/sessions/${encodeURIComponent(id)}/attach${ifFree ? "?if_free=1" : ""}`,
+      { method: "POST" },
+    ),
+  );
 }
 export async function endTerminalSession(id: string): Promise<void> {
-  await request(`/io/sessions/${encodeURIComponent(id)}/end`, { method: "POST" });
+  await request(`/io/sessions/${encodeURIComponent(id)}/end`, {
+    method: "POST",
+  });
 }
 
-export type DockerPruneMachine = { id: string; name: string; images_deleted: number; bytes_freed: number; error?: string };
+export type DockerPruneMachine = {
+  id: string;
+  name: string;
+  images_deleted: number;
+  bytes_freed: number;
+  error?: string;
+};
 export type DockerPruneRun = {
   started_at: string;
   finished_at: string;
@@ -3815,8 +5394,17 @@ export type DockerPruneStatus = {
 export async function getDockerPrune(): Promise<DockerPruneStatus> {
   return readJson(await request("/docker/prune"));
 }
-export async function putDockerPruneSettings(body: { enabled?: boolean; run_at?: string; timezone?: string }): Promise<DockerPruneStatus> {
-  return readJson(await request("/docker/prune/settings", { method: "PUT", body: JSON.stringify(body) }));
+export async function putDockerPruneSettings(body: {
+  enabled?: boolean;
+  run_at?: string;
+  timezone?: string;
+}): Promise<DockerPruneStatus> {
+  return readJson(
+    await request("/docker/prune/settings", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 export async function runDockerPrune(): Promise<{ started: boolean }> {
   return readJson(await request("/docker/prune", { method: "POST" }));
@@ -3825,27 +5413,47 @@ export async function runDockerPrune(): Promise<{ started: boolean }> {
 // --- Docker Compose project deployments ---
 
 export type DeployProject = import("../generated/openapi").DeployProject;
-export type DeployProjectList = import("../generated/openapi").DeployProjectList;
-export type DeployProjectInput = import("../generated/openapi").DeployProjectInput;
-export type DeployProjectConfig = import("../generated/openapi").DeployProjectConfig;
+export type DeployProjectList =
+  import("../generated/openapi").DeployProjectList;
+export type DeployProjectInput =
+  import("../generated/openapi").DeployProjectInput;
+export type DeployProjectConfig =
+  import("../generated/openapi").DeployProjectConfig;
 export type DeploySettings = import("../generated/openapi").DeploySettings;
 export type Deployment = import("../generated/openapi").Deployment;
 export type DeploymentLog = import("../generated/openapi").DeploymentLog;
 export type DeployDiscovered = import("../generated/openapi").DeployDiscovered;
 
-const deployPath = (id: string) => `/docker/deploy/projects/${encodeURIComponent(id)}`;
-const deploymentPath = (id: string) => `/docker/deployments/${encodeURIComponent(id)}`;
+const deployPath = (id: string) =>
+  `/docker/deploy/projects/${encodeURIComponent(id)}`;
+const deploymentPath = (id: string) =>
+  `/docker/deployments/${encodeURIComponent(id)}`;
 
 export async function listDeployProjects(): Promise<DeployProjectList> {
   return readJson(await request("/docker/deploy/projects"));
 }
 
-export async function createDeployProject(body: DeployProjectInput): Promise<DeployProject> {
-  return readJson(await request("/docker/deploy/projects", { method: "POST", body: JSON.stringify(body) }));
+export async function createDeployProject(
+  body: DeployProjectInput,
+): Promise<DeployProject> {
+  return readJson(
+    await request("/docker/deploy/projects", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
-export async function updateDeployProject(id: string, body: DeployProjectInput): Promise<DeployProject> {
-  return readJson(await request(deployPath(id), { method: "PUT", body: JSON.stringify(body) }));
+export async function updateDeployProject(
+  id: string,
+  body: DeployProjectInput,
+): Promise<DeployProject> {
+  return readJson(
+    await request(deployPath(id), {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export async function deleteDeployProject(id: string): Promise<void> {
@@ -3855,23 +5463,46 @@ export async function deleteDeployProject(id: string): Promise<void> {
   }
 }
 
-export async function deployProject(id: string, force = false): Promise<Deployment> {
-  return readJson(await request(`${deployPath(id)}/deploy`, { method: "POST", body: JSON.stringify({ force }) }));
+export async function deployProject(
+  id: string,
+  force = false,
+): Promise<Deployment> {
+  return readJson(
+    await request(`${deployPath(id)}/deploy`, {
+      method: "POST",
+      body: JSON.stringify({ force }),
+    }),
+  );
 }
 
-export async function listProjectDeployments(id: string, limit = 50): Promise<{ deployments: Deployment[] }> {
-  return readJson(await request(`${deployPath(id)}/deployments?limit=${limit}`));
+export async function listProjectDeployments(
+  id: string,
+  limit = 50,
+): Promise<{ deployments: Deployment[] }> {
+  return readJson(
+    await request(`${deployPath(id)}/deployments?limit=${limit}`),
+  );
 }
 
-export async function listDeployments(active = false, limit = 50): Promise<{ deployments: Deployment[] }> {
-  return readJson(await request(`/docker/deployments?limit=${limit}${active ? "&active=1" : ""}`));
+export async function listDeployments(
+  active = false,
+  limit = 50,
+): Promise<{ deployments: Deployment[] }> {
+  return readJson(
+    await request(
+      `/docker/deployments?limit=${limit}${active ? "&active=1" : ""}`,
+    ),
+  );
 }
 
 export async function getDeployment(id: string): Promise<Deployment> {
   return readJson(await request(deploymentPath(id)));
 }
 
-export async function getDeploymentLog(id: string, offset: number): Promise<DeploymentLog> {
+export async function getDeploymentLog(
+  id: string,
+  offset: number,
+): Promise<DeploymentLog> {
   return readJson(await request(`${deploymentPath(id)}/log?offset=${offset}`));
 }
 
@@ -3880,19 +5511,30 @@ export function deploymentLogDownloadURL(id: string): string {
 }
 
 export async function cancelDeployment(id: string): Promise<Deployment> {
-  return readJson(await request(`${deploymentPath(id)}/cancel`, { method: "POST" }));
+  return readJson(
+    await request(`${deploymentPath(id)}/cancel`, { method: "POST" }),
+  );
 }
 
 export async function forceDeployment(id: string): Promise<Deployment> {
-  return readJson(await request(`${deploymentPath(id)}/force`, { method: "POST" }));
+  return readJson(
+    await request(`${deploymentPath(id)}/force`, { method: "POST" }),
+  );
 }
 
 export async function getDeploySettings(): Promise<DeploySettings> {
   return readJson(await request("/docker/deploy/settings"));
 }
 
-export async function putDeploySettings(body: DeploySettings): Promise<DeploySettings> {
-  return readJson(await request("/docker/deploy/settings", { method: "PUT", body: JSON.stringify(body) }));
+export async function putDeploySettings(
+  body: DeploySettings,
+): Promise<DeploySettings> {
+  return readJson(
+    await request("/docker/deploy/settings", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export type DeployBulkResult = import("../generated/openapi").DeployBulkResult;
@@ -3901,16 +5543,36 @@ export async function checkDeployProject(id: string): Promise<DeployProject> {
   return readJson(await request(`${deployPath(id)}/check`, { method: "POST" }));
 }
 
-export async function checkAllDeployProjects(): Promise<{ started: boolean; message?: string }> {
+export async function checkAllDeployProjects(): Promise<{
+  started: boolean;
+  message?: string;
+}> {
   return readJson(await request("/docker/deploy/check", { method: "POST" }));
 }
 
-export async function bulkDeploy(body: { project_ids?: string[]; due?: boolean; force?: boolean }): Promise<DeployBulkResult> {
-  return readJson(await request("/docker/deploy/bulk", { method: "POST", body: JSON.stringify(body) }));
+export async function bulkDeploy(body: {
+  project_ids?: string[];
+  due?: boolean;
+  force?: boolean;
+}): Promise<DeployBulkResult> {
+  return readJson(
+    await request("/docker/deploy/bulk", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
-export async function setDeployWebhook(id: string, enabled: boolean): Promise<import("../generated/openapi").DeployWebhook> {
-  return readJson(await request(`${deployPath(id)}/webhook`, { method: "POST", body: JSON.stringify({ enabled }) }));
+export async function setDeployWebhook(
+  id: string,
+  enabled: boolean,
+): Promise<import("../generated/openapi").DeployWebhook> {
+  return readJson(
+    await request(`${deployPath(id)}/webhook`, {
+      method: "POST",
+      body: JSON.stringify({ enabled }),
+    }),
+  );
 }
 
 // --- Access control (roles, groups, permissions) ----------------------------
@@ -3930,7 +5592,13 @@ export type IAMRole = {
   editable: boolean;
 };
 
-export type IAMGroup = { id: string; name: string; member_ids: string[]; roles: string[]; editable: boolean };
+export type IAMGroup = {
+  id: string;
+  name: string;
+  member_ids: string[];
+  roles: string[];
+  editable: boolean;
+};
 
 export type IAMAccess = {
   roles: IAMRole[];
@@ -3954,25 +5622,60 @@ export async function getIAMAccess(): Promise<IAMAccess> {
   return readJson(await request("/iam/access"));
 }
 
-export async function saveIAMRole(name: string, body: { title: string; summary: string; permissions: string[]; login?: boolean }): Promise<void> {
-  return noContent(await request(`/iam/roles/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify(body) }));
+export async function saveIAMRole(
+  name: string,
+  body: {
+    title: string;
+    summary: string;
+    permissions: string[];
+    login?: boolean;
+  },
+): Promise<void> {
+  return noContent(
+    await request(`/iam/roles/${encodeURIComponent(name)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
-export async function deleteIAMRole(name: string, reassign?: string): Promise<void> {
+export async function deleteIAMRole(
+  name: string,
+  reassign?: string,
+): Promise<void> {
   const qs = reassign ? `?reassign=${encodeURIComponent(reassign)}` : "";
-  return noContent(await request(`/iam/roles/${encodeURIComponent(name)}${qs}`, { method: "DELETE" }));
+  return noContent(
+    await request(`/iam/roles/${encodeURIComponent(name)}${qs}`, {
+      method: "DELETE",
+    }),
+  );
 }
 
 export async function setIAMRoleOrder(names: string[]): Promise<void> {
-  return noContent(await request("/iam/roles/order", { method: "PUT", body: JSON.stringify({ names }) }));
+  return noContent(
+    await request("/iam/roles/order", {
+      method: "PUT",
+      body: JSON.stringify({ names }),
+    }),
+  );
 }
 
-export async function saveIAMGroup(id: string, body: { name?: string; member_ids?: string[]; roles?: string[] }): Promise<void> {
-  return noContent(await request(`/iam/groups/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }));
+export async function saveIAMGroup(
+  id: string,
+  body: { name?: string; member_ids?: string[]; roles?: string[] },
+): Promise<void> {
+  return noContent(
+    await request(`/iam/groups/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export async function deleteIAMGroup(id: string): Promise<void> {
-  return noContent(await request(`/groups/${encodeURIComponent(id)}`, { method: "DELETE" }));
+  return noContent(
+    await request(`/groups/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  );
 }
 
 // --- IAM settings, approvals, notifications ---------------------------------
@@ -3997,15 +5700,37 @@ export async function getIAMSettings(): Promise<IAMSettings> {
   return readJson(await request("/iam/settings"));
 }
 
-export async function saveAutomationCreators(body: { min_role?: string; roles?: string[]; admins_may_edit?: boolean }): Promise<IAMSettings> {
-  return readJson(await request("/iam/settings/automation-creators", { method: "PUT", body: JSON.stringify(body) }));
+export async function saveAutomationCreators(body: {
+  min_role?: string;
+  roles?: string[];
+  admins_may_edit?: boolean;
+}): Promise<IAMSettings> {
+  return readJson(
+    await request("/iam/settings/automation-creators", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
-export async function saveApprovalsAccess(access: Record<string, string[]>): Promise<IAMSettings> {
-  return readJson(await request("/iam/settings/approvals-access", { method: "PUT", body: JSON.stringify({ access }) }));
+export async function saveApprovalsAccess(
+  access: Record<string, string[]>,
+): Promise<IAMSettings> {
+  return readJson(
+    await request("/iam/settings/approvals-access", {
+      method: "PUT",
+      body: JSON.stringify({ access }),
+    }),
+  );
 }
 
-export type ProtectedStep = { node_id: string; name: string; type: string; kind: "harmful" | "security" | "own_api"; reason: string };
+export type ProtectedStep = {
+  node_id: string;
+  name: string;
+  type: string;
+  kind: "harmful" | "security" | "own_api";
+  reason: string;
+};
 
 export type ApprovalStatus = "pending" | "approved" | "denied" | "superseded";
 
@@ -4033,20 +5758,42 @@ export type ApprovalDetail = Approval & {
   can_decide: boolean;
 };
 
-export type ApprovalList = { items: Approval[]; pending: number; can_decide: boolean; can_manage_access: boolean };
+export type ApprovalList = {
+  items: Approval[];
+  pending: number;
+  can_decide: boolean;
+  can_manage_access: boolean;
+};
 
-export async function listApprovals(status?: ApprovalStatus): Promise<ApprovalList> {
+export async function listApprovals(
+  status?: ApprovalStatus,
+): Promise<ApprovalList> {
   const qs = status ? `?status=${status}` : "";
   return readJson(await request(`/approvals${qs}`));
 }
 
-export async function getApproval(flowID: string, version: number): Promise<ApprovalDetail> {
-  return readJson(await request(`/approvals/${encodeURIComponent(flowID)}/${version}`));
+export async function getApproval(
+  flowID: string,
+  version: number,
+): Promise<ApprovalDetail> {
+  return readJson(
+    await request(`/approvals/${encodeURIComponent(flowID)}/${version}`),
+  );
 }
 
-export async function decideApproval(flowID: string, version: number, approve: boolean, note: string): Promise<Approval> {
+export async function decideApproval(
+  flowID: string,
+  version: number,
+  approve: boolean,
+  note: string,
+): Promise<Approval> {
   const verb = approve ? "approve" : "deny";
-  return readJson(await request(`/approvals/${encodeURIComponent(flowID)}/${version}/${verb}`, { method: "POST", body: JSON.stringify({ note }) }));
+  return readJson(
+    await request(
+      `/approvals/${encodeURIComponent(flowID)}/${version}/${verb}`,
+      { method: "POST", body: JSON.stringify({ note }) },
+    ),
+  );
 }
 
 export type AppNotification = {
@@ -4064,7 +5811,9 @@ export type AppNotification = {
   approval?: string;
 };
 
-export async function listNotifications(opts: { unread?: boolean; limit?: number } = {}): Promise<{ items: AppNotification[]; unread: number }> {
+export async function listNotifications(
+  opts: { unread?: boolean; limit?: number } = {},
+): Promise<{ items: AppNotification[]; unread: number }> {
   const qs = new URLSearchParams();
   if (opts.unread) qs.set("unread", "true");
   if (opts.limit) qs.set("limit", String(opts.limit));
@@ -4078,14 +5827,27 @@ export async function getUnreadNotifications(): Promise<{ unread: number }> {
 
 /** Marks the given notifications read, or all of them when ids is empty. */
 /** decideBackupApproval approves or denies a new workload for All workloads backup policies. */
-export async function decideBackupApproval(workloadId: string, decision: "approve" | "deny"): Promise<{ workload_id: string; state: string }> {
+export async function decideBackupApproval(
+  workloadId: string,
+  decision: "approve" | "deny",
+): Promise<{ workload_id: string; state: string }> {
   return readJson(
-    await request(`/backups/approvals/${encodeURIComponent(workloadId)}`, { method: "POST", body: JSON.stringify({ decision }) }),
+    await request(`/backups/approvals/${encodeURIComponent(workloadId)}`, {
+      method: "POST",
+      body: JSON.stringify({ decision }),
+    }),
   );
 }
 
-export async function markNotificationsRead(ids: string[] = []): Promise<{ unread: number }> {
-  return readJson(await request("/notifications/read", { method: "POST", body: JSON.stringify({ ids }) }));
+export async function markNotificationsRead(
+  ids: string[] = [],
+): Promise<{ unread: number }> {
+  return readJson(
+    await request("/notifications/read", {
+      method: "POST",
+      body: JSON.stringify({ ids }),
+    }),
+  );
 }
 
 // ---- Appearance, search, profiles, components (Round 4) ----
@@ -4093,7 +5855,8 @@ export async function markNotificationsRead(ids: string[] = []): Promise<{ unrea
 export type MyAppearance = import("../generated/openapi").MyAppearance;
 export type AppearanceSettings = import("../generated/openapi").Appearance;
 export type SearchResults = import("../generated/openapi").SearchResults;
-export type SearchSettingsView = import("../generated/openapi").SearchSettingsView;
+export type SearchSettingsView =
+  import("../generated/openapi").SearchSettingsView;
 export type SearchSettingsBody = import("../generated/openapi").SearchSettings;
 export type PublicProfile = import("../generated/openapi").PublicProfile;
 
@@ -4105,13 +5868,26 @@ export async function getAppearanceSettings(): Promise<AppearanceSettings> {
   return readJson(await request("/settings/appearance"));
 }
 
-export async function putAppearanceSettings(body: Partial<AppearanceSettings>): Promise<AppearanceSettings> {
-  return readJson(await request("/settings/appearance", { method: "PUT", body: JSON.stringify(body) }));
+export async function putAppearanceSettings(
+  body: Partial<AppearanceSettings>,
+): Promise<AppearanceSettings> {
+  return readJson(
+    await request("/settings/appearance", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export async function searchAll(
   q: string,
-  opts: { kinds?: string[]; status?: string; node?: string; limit?: number; signal?: AbortSignal } = {},
+  opts: {
+    kinds?: string[];
+    status?: string;
+    node?: string;
+    limit?: number;
+    signal?: AbortSignal;
+  } = {},
 ): Promise<SearchResults> {
   const p = new URLSearchParams({ q });
   if (opts.kinds?.length) {
@@ -4126,15 +5902,24 @@ export async function searchAll(
   if (opts.limit) {
     p.set("limit", String(opts.limit));
   }
-  return readJson(await request(`/search?${p.toString()}`, { signal: opts.signal }));
+  return readJson(
+    await request(`/search?${p.toString()}`, { signal: opts.signal }),
+  );
 }
 
 export async function getSearchSettings(): Promise<SearchSettingsView> {
   return readJson(await request("/search/settings"));
 }
 
-export async function putSearchSettings(body: SearchSettingsBody): Promise<SearchSettingsView> {
-  return readJson(await request("/search/settings", { method: "PUT", body: JSON.stringify(body) }));
+export async function putSearchSettings(
+  body: SearchSettingsBody,
+): Promise<SearchSettingsView> {
+  return readJson(
+    await request("/search/settings", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export async function startSearchIndex(): Promise<SearchSettingsView> {
@@ -4153,37 +5938,78 @@ export async function getUserProfile(id: string): Promise<PublicProfile> {
   return readJson(await request(`/users/${encodeURIComponent(id)}/profile`));
 }
 
-export async function wipeUpdateRollback(): Promise<import("../generated/openapi").UpdateRollback> {
-  return readJson(await request("/updates/rollback/wipe", { method: "POST", headers: { "X-Nodal-Confirm": "wipe-rollback" } }));
+export async function wipeUpdateRollback(): Promise<
+  import("../generated/openapi").UpdateRollback
+> {
+  return readJson(
+    await request("/updates/rollback/wipe", {
+      method: "POST",
+      headers: { "X-Nodal-Confirm": "wipe-rollback" },
+    }),
+  );
 }
 
-export async function bulkInstallComponents(body: { workload_ids: string[]; extras: string[] }): Promise<import("../generated/openapi").BulkComponentsResult> {
-  return readJson(await request("/workload-extras/bulk", { method: "POST", body: JSON.stringify(body) }));
+export async function bulkInstallComponents(body: {
+  workload_ids: string[];
+  extras: string[];
+}): Promise<import("../generated/openapi").BulkComponentsResult> {
+  return readJson(
+    await request("/workload-extras/bulk", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export type InstanceTemplate = import("../generated/openapi").InstanceTemplate;
 
-export async function listInstanceTemplates(kind?: string): Promise<{ items: InstanceTemplate[] }> {
-  return readJson(await request(`/instance-templates${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`));
+export async function listInstanceTemplates(
+  kind?: string,
+): Promise<{ items: InstanceTemplate[] }> {
+  return readJson(
+    await request(
+      `/instance-templates${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`,
+    ),
+  );
 }
 
-export async function getInstanceTemplate(id: string): Promise<InstanceTemplate> {
-  return readJson(await request(`/instance-templates/${encodeURIComponent(id)}`));
+export async function getInstanceTemplate(
+  id: string,
+): Promise<InstanceTemplate> {
+  return readJson(
+    await request(`/instance-templates/${encodeURIComponent(id)}`),
+  );
 }
 
-export async function createInstanceTemplate(body: import("../generated/openapi").InstanceTemplateCreate): Promise<InstanceTemplate> {
-  return readJson(await request("/instance-templates", { method: "POST", body: JSON.stringify(body) }));
+export async function createInstanceTemplate(
+  body: import("../generated/openapi").InstanceTemplateCreate,
+): Promise<InstanceTemplate> {
+  return readJson(
+    await request("/instance-templates", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 export async function deleteInstanceTemplate(id: string): Promise<void> {
-  const res = await request(`/instance-templates/${encodeURIComponent(id)}`, { method: "DELETE" });
+  const res = await request(`/instance-templates/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
   if (!res.ok) {
     await readJson(res);
   }
 }
 
-export async function undoUpdateRollback(): Promise<import("../generated/openapi").UpdateOperation> {
-  return readJson(await request("/updates/rollback/undo", { method: "POST", headers: { "X-Nodal-Confirm": "undo-rollback" } }));
+export async function undoUpdateRollback(): Promise<
+  import("../generated/openapi").UpdateOperation
+> {
+  return readJson(
+    await request("/updates/rollback/undo", {
+      method: "POST",
+      headers: { "X-Nodal-Confirm": "undo-rollback" },
+    }),
+  );
 }
 
 // DDoS protection (Network > DDoS Protection).
@@ -4201,7 +6027,14 @@ export type DDoSLimits = {
 };
 export type DDoSProtocol = "udp" | "tcp" | "both" | "any";
 export type DDoSTargetKind = "gameserver" | "workload" | "host" | "custom";
-export type DDoSProfile = { id: string; title: string; summary: string; protocol: DDoSProtocol; limits: DDoSLimits; action: "ban" | "drop" };
+export type DDoSProfile = {
+  id: string;
+  title: string;
+  summary: string;
+  protocol: DDoSProtocol;
+  limits: DDoSLimits;
+  action: "ban" | "drop";
+};
 export type DDoSCounters = { packets: number; bytes: number };
 export type DDoSSample = { at: string; in_pps: number; drop_pps: number };
 export type DDoSTarget = {
@@ -4222,7 +6055,12 @@ export type DDoSTarget = {
   block: string[] | null;
   auto: boolean;
   warnings?: string[];
-  rule?: { ports?: string[]; dest?: string[]; host?: boolean; protocol: DDoSProtocol } | null;
+  rule?: {
+    ports?: string[];
+    dest?: string[];
+    host?: boolean;
+    protocol: DDoSProtocol;
+  } | null;
   traffic: {
     in_packets: number;
     dropped_packets: number;
@@ -4247,7 +6085,15 @@ export type DDoSSettings = {
   attack_pps: number;
   notify: boolean;
 };
-export type DDoSBan = { addr: string; target_id?: string; target?: string; seconds: number; manual: boolean; reason?: string; by?: string };
+export type DDoSBan = {
+  addr: string;
+  target_id?: string;
+  target?: string;
+  seconds: number;
+  manual: boolean;
+  reason?: string;
+  by?: string;
+};
 export type DDoSOverview = {
   settings: DDoSSettings;
   targets: DDoSTarget[];
@@ -4261,7 +6107,15 @@ export type DDoSOverview = {
     blocked: DDoSCounters;
     banned: DDoSCounters;
     conntrack: { count: number; max: number };
-    hardening?: { key: string; value: number; want: number; applied: boolean; reason: string }[] | null;
+    hardening?:
+      | {
+          key: string;
+          value: number;
+          want: number;
+          applied: boolean;
+          reason: string;
+        }[]
+      | null;
     error?: string;
     sampled_at?: string;
   };
@@ -4271,7 +6125,16 @@ export type DDoSOverview = {
   under_attack: boolean;
 };
 /** DDoSEdge is protection loaded on an edge node for the services it forwards. */
-export type DDoSEdge = { node_id: string; name: string; active: boolean; mode?: string; devices?: string[] | null; targets: string[]; error?: string; checked_at?: string };
+export type DDoSEdge = {
+  node_id: string;
+  name: string;
+  active: boolean;
+  mode?: string;
+  devices?: string[] | null;
+  targets: string[];
+  error?: string;
+  checked_at?: string;
+};
 export type DDoSTargetInput = {
   name: string;
   kind: DDoSTargetKind;
@@ -4303,23 +6166,52 @@ export type DDoSEvent = {
 export async function getDDoS(): Promise<DDoSOverview> {
   return readJson(await request("/ddos"));
 }
-export async function putDDoSSettings(body: Partial<DDoSSettings>): Promise<DDoSOverview> {
-  return readJson(await request("/ddos/settings", { method: "PUT", body: JSON.stringify(body) }));
+export async function putDDoSSettings(
+  body: Partial<DDoSSettings>,
+): Promise<DDoSOverview> {
+  return readJson(
+    await request("/ddos/settings", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  );
 }
-export async function createDDoSTarget(body: DDoSTargetInput): Promise<DDoSOverview> {
+export async function createDDoSTarget(
+  body: DDoSTargetInput,
+): Promise<DDoSOverview> {
   return readJson(await request("/ddos/targets", json(body)));
 }
-export async function updateDDoSTarget(id: string, body: DDoSTargetInput): Promise<DDoSOverview> {
-  return readJson(await request(`/ddos/targets/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }));
+export async function updateDDoSTarget(
+  id: string,
+  body: DDoSTargetInput,
+): Promise<DDoSOverview> {
+  return readJson(
+    await request(`/ddos/targets/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 export async function deleteDDoSTarget(id: string): Promise<DDoSOverview> {
-  return readJson(await request(`/ddos/targets/${encodeURIComponent(id)}`, { method: "DELETE" }));
+  return readJson(
+    await request(`/ddos/targets/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+  );
 }
-export async function banDDoS(addr: string, minutes: number, reason: string): Promise<DDoSOverview> {
+export async function banDDoS(
+  addr: string,
+  minutes: number,
+  reason: string,
+): Promise<DDoSOverview> {
   return readJson(await request("/ddos/bans", json({ addr, minutes, reason })));
 }
 export async function unbanDDoS(addr: string): Promise<DDoSOverview> {
-  return readJson(await request(`/ddos/bans/${encodeURIComponent(addr)}`, { method: "DELETE" }));
+  return readJson(
+    await request(`/ddos/bans/${encodeURIComponent(addr)}`, {
+      method: "DELETE",
+    }),
+  );
 }
 export async function listDDoSEvents(): Promise<{ items: DDoSEvent[] }> {
   return readJson(await request("/ddos/events"));
@@ -4331,8 +6223,23 @@ export async function applyDDoS(): Promise<DDoSOverview> {
 // Edge forwarding (Network > Edge forwarding): services on a node with no
 // public address published on a node that has one, through WireGuard.
 export type EdgeKind = "gameserver" | "workload" | "host";
-export type EdgePort = { protocol: "udp" | "tcp"; port: number; port_end?: number; to_port?: number };
-export type EdgeNode = { id: string; name: string; role: string; local: boolean; public_addr?: string; set_addr?: string; error?: string; warnings?: string[] | null; checked_at?: string };
+export type EdgePort = {
+  protocol: "udp" | "tcp";
+  port: number;
+  port_end?: number;
+  to_port?: number;
+};
+export type EdgeNode = {
+  id: string;
+  name: string;
+  role: string;
+  local: boolean;
+  public_addr?: string;
+  set_addr?: string;
+  error?: string;
+  warnings?: string[] | null;
+  checked_at?: string;
+};
 export type EdgeTunnel = {
   id: string;
   edge_node_id: string;
@@ -4372,7 +6279,11 @@ export type EdgeForward = {
   bytes: number;
   active: boolean;
 };
-export type EdgeOverview = { nodes: EdgeNode[]; tunnels: EdgeTunnel[]; forwards: EdgeForward[] };
+export type EdgeOverview = {
+  nodes: EdgeNode[];
+  tunnels: EdgeTunnel[];
+  forwards: EdgeForward[];
+};
 export type EdgeForwardInput = {
   name?: string;
   kind?: EdgeKind;
@@ -4393,30 +6304,63 @@ async function readEdge(res: Response): Promise<EdgeOverview> {
   return {
     ...o,
     nodes: (o.nodes ?? []).map(withNickname),
-    forwards: (o.forwards ?? []).map((f) => ({ ...f, edge_name: nodeLabel(f.edge_node_id, f.edge_name), origin_name: nodeLabel(f.origin_node_id, f.origin_name) })),
+    forwards: (o.forwards ?? []).map((f) => ({
+      ...f,
+      edge_name: nodeLabel(f.edge_node_id, f.edge_name),
+      origin_name: nodeLabel(f.origin_node_id, f.origin_name),
+    })),
   };
 }
 export async function getEdge(): Promise<EdgeOverview> {
   return readEdge(await request("/edge"));
 }
-export async function createEdgeForward(body: EdgeForwardInput): Promise<EdgeOverview> {
+export async function createEdgeForward(
+  body: EdgeForwardInput,
+): Promise<EdgeOverview> {
   return readEdge(await request("/edge/forwards", json(body)));
 }
-export async function updateEdgeForward(id: string, body: EdgeForwardInput): Promise<EdgeOverview> {
-  return readEdge(await request(`/edge/forwards/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }));
+export async function updateEdgeForward(
+  id: string,
+  body: EdgeForwardInput,
+): Promise<EdgeOverview> {
+  return readEdge(
+    await request(`/edge/forwards/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  );
 }
 export async function deleteEdgeForward(id: string): Promise<EdgeOverview> {
-  return readEdge(await request(`/edge/forwards/${encodeURIComponent(id)}`, { method: "DELETE" }));
+  return readEdge(
+    await request(`/edge/forwards/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+  );
 }
-export async function putEdgeNode(id: string, publicAddr: string): Promise<EdgeOverview> {
-  return readEdge(await request(`/edge/nodes/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ public_addr: publicAddr }) }));
+export async function putEdgeNode(
+  id: string,
+  publicAddr: string,
+): Promise<EdgeOverview> {
+  return readEdge(
+    await request(`/edge/nodes/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify({ public_addr: publicAddr }),
+    }),
+  );
 }
 export async function applyEdge(): Promise<EdgeOverview> {
   return readEdge(await request("/edge/apply", { method: "POST" }));
 }
 /** updateWorkerNode starts a worker's No-dal update from its own package repository. */
-export async function updateWorkerNode(id: string): Promise<{ status: string; reason?: string }> {
-  return readJson(await request(`/nodes/${encodeURIComponent(id)}/update`, { method: "POST", headers: { "X-Nodal-Confirm": "update-node" } }));
+export async function updateWorkerNode(
+  id: string,
+): Promise<{ status: string; reason?: string }> {
+  return readJson(
+    await request(`/nodes/${encodeURIComponent(id)}/update`, {
+      method: "POST",
+      headers: { "X-Nodal-Confirm": "update-node" },
+    }),
+  );
 }
 
 // ---- Claude Agent -------------------------------------------------------
@@ -4442,7 +6386,14 @@ export type ClaudeAgentStatus = {
   login_url?: string;
   message?: string;
 };
-export type ClaudeAgentServer = { id: string; name: string; game: string; family: string; slug: string; default_folders: ClaudeAgentFolder[] | null };
+export type ClaudeAgentServer = {
+  id: string;
+  name: string;
+  game: string;
+  family: string;
+  slug: string;
+  default_folders: ClaudeAgentFolder[] | null;
+};
 export type ClaudeAgentOverview = {
   enabled: boolean;
   workload_id: string;
@@ -4457,22 +6408,144 @@ export type ClaudeAgentOverview = {
   container_running?: boolean;
   status?: ClaudeAgentStatus;
   status_error?: string;
+  connections?: ClaudeAgentConnection[];
+  containers?: ClaudeAgentContainer[];
+  max_connections?: number;
 };
+export type ClaudeAgentContainerGrant = {
+  id: string;
+  name?: string;
+  slug?: string;
+  folders: string[];
+  shell?: boolean;
+};
+export type ClaudeAgentConnection = {
+  id: string;
+  name: string;
+  permission_mode: string;
+  containers: ClaudeAgentContainerGrant[];
+  state: string;
+  error?: string;
+  work_dir: string;
+  hidden: string;
+  status?: ClaudeAgentStatus;
+  status_error?: string;
+};
+export type ClaudeAgentContainer = {
+  id: string;
+  name: string;
+  slug: string;
+  status: string;
+};
+export type ClaudeAgentConnectionBody = {
+  name: string;
+  permission_mode: string;
+  containers: ClaudeAgentContainerGrant[];
+};
+
+export async function createClaudeConnection(
+  body: ClaudeAgentConnectionBody,
+): Promise<{ id: string; state: string }> {
+  return readJson(
+    await request("/claude-agent/connections", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
+}
+export async function putClaudeConnection(
+  id: string,
+  body: ClaudeAgentConnectionBody,
+): Promise<{ id: string; state: string }> {
+  return readJson(
+    await request(`/claude-agent/connections/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  );
+}
+export async function claudeConnectionLogin(
+  id: string,
+  body: { action: "start" | "code" | "logout"; code?: string },
+): Promise<ClaudeAgentStatus> {
+  return readJson(
+    await request(`/claude-agent/connections/${encodeURIComponent(id)}/login`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
+}
+export async function restartClaudeConnection(
+  id: string,
+): Promise<ClaudeAgentStatus> {
+  return readJson(
+    await request(
+      `/claude-agent/connections/${encodeURIComponent(id)}/restart`,
+      { method: "POST" },
+    ),
+  );
+}
+export async function removeClaudeConnection(id: string): Promise<unknown> {
+  return readJson(
+    await request(
+      `/claude-agent/connections/${encodeURIComponent(id)}/remove`,
+      {
+        method: "POST",
+        headers: { "X-Nodal-Confirm": "remove-claude-connection" },
+      },
+    ),
+  );
+}
 
 export async function getClaudeAgent(): Promise<ClaudeAgentOverview> {
   return readJson(await request("/claude-agent"));
 }
-export async function setupClaudeAgent(body: { name: string; permission_mode: string }): Promise<{ state: string }> {
-  return readJson(await request("/claude-agent/setup", { method: "POST", body: JSON.stringify(body) }));
+export async function setupClaudeAgent(body: {
+  name: string;
+  permission_mode: string;
+}): Promise<{ state: string }> {
+  return readJson(
+    await request("/claude-agent/setup", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
-export async function claudeAgentLogin(body: { action: "start" | "code" | "logout"; code?: string }): Promise<ClaudeAgentStatus> {
-  return readJson(await request("/claude-agent/login", { method: "POST", body: JSON.stringify(body) }));
+export async function claudeAgentLogin(body: {
+  action: "start" | "code" | "logout";
+  code?: string;
+}): Promise<ClaudeAgentStatus> {
+  return readJson(
+    await request("/claude-agent/login", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  );
 }
-export async function putClaudeAgentSettings(body: { name: string; permission_mode: string }): Promise<unknown> {
-  return readJson(await request("/claude-agent/settings", { method: "PUT", body: JSON.stringify(body) }));
+export async function putClaudeAgentSettings(body: {
+  name: string;
+  permission_mode: string;
+}): Promise<unknown> {
+  return readJson(
+    await request("/claude-agent/settings", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  );
 }
-export async function putClaudeAgentGrants(grants: ClaudeAgentGrant[]): Promise<{ grants: ClaudeAgentGrant[]; applied: boolean; restarted?: boolean }> {
-  return readJson(await request("/claude-agent/grants", { method: "PUT", body: JSON.stringify({ grants }) }));
+export async function putClaudeAgentGrants(
+  grants: ClaudeAgentGrant[],
+): Promise<{
+  grants: ClaudeAgentGrant[];
+  applied: boolean;
+  restarted?: boolean;
+}> {
+  return readJson(
+    await request("/claude-agent/grants", {
+      method: "PUT",
+      body: JSON.stringify({ grants }),
+    }),
+  );
 }
 export async function startClaudeAgent(): Promise<{ running: boolean }> {
   return readJson(await request("/claude-agent/start", { method: "POST" }));
@@ -4481,7 +6554,12 @@ export async function restartClaudeAgent(): Promise<ClaudeAgentStatus> {
   return readJson(await request("/claude-agent/restart", { method: "POST" }));
 }
 export async function removeClaudeAgent(): Promise<unknown> {
-  return readJson(await request("/claude-agent/remove", { method: "POST", headers: { "X-Nodal-Confirm": "remove-claude-agent" } }));
+  return readJson(
+    await request("/claude-agent/remove", {
+      method: "POST",
+      headers: { "X-Nodal-Confirm": "remove-claude-agent" },
+    }),
+  );
 }
 
 // ---- Leftover system containers -----------------------------------------
@@ -4500,9 +6578,28 @@ export type CTLeftover = {
   modified: string;
 };
 
-export async function listCTLeftovers(sizes = true): Promise<{ items: CTLeftover[] }> {
-  return readJson(await request(`/workloads/leftovers${sizes ? "" : "?sizes=0"}`));
+export async function listCTLeftovers(
+  sizes = true,
+): Promise<{ items: CTLeftover[] }> {
+  return readJson(
+    await request(`/workloads/leftovers${sizes ? "" : "?sizes=0"}`),
+  );
 }
-export async function removeCTLeftovers(ids: string[]): Promise<{ results: { id: string; removed_data: boolean; kept?: string; kept_reason?: string }[] }> {
-  return readJson(await request("/workloads/leftovers/remove", { method: "POST", headers: { "X-Nodal-Confirm": "remove-leftovers" }, body: JSON.stringify({ ids }) }));
+export async function removeCTLeftovers(
+  ids: string[],
+): Promise<{
+  results: {
+    id: string;
+    removed_data: boolean;
+    kept?: string;
+    kept_reason?: string;
+  }[];
+}> {
+  return readJson(
+    await request("/workloads/leftovers/remove", {
+      method: "POST",
+      headers: { "X-Nodal-Confirm": "remove-leftovers" },
+      body: JSON.stringify({ ids }),
+    }),
+  );
 }

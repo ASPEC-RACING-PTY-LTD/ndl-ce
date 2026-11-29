@@ -4802,6 +4802,148 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+  /claude-agent/connections:
+    post:
+      operationId: createClaudeConnection
+      summary: Add a Remote Control connection with its own Linux user, Claude sign-in and system container grants (name, permission_mode, containers: id, folders, shell). Set up in the background. Requires feature.manage.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /claude-agent/connections/{id}:
+    put:
+      operationId: putClaudeConnection
+      summary: Change a connection's name, permission mode and container grants; applied in the background, restarting the agent's container when its folders change. Requires feature.manage.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /claude-agent/connections/{id}/login:
+    post:
+      operationId: claudeConnectionLogin
+      summary: Sign a connection in to Claude (action start, code or logout). Requires feature.manage.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /claude-agent/connections/{id}/restart:
+    post:
+      operationId: restartClaudeConnection
+      summary: Restart a connection's Remote Control. Requires feature.manage.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /claude-agent/connections/{id}/remove:
+    post:
+      operationId: removeClaudeConnection
+      summary: Take a connection's folders out of the agent's container (restarting it) and delete its user and sign-in. Requires feature.manage and X-Nodal-Confirm remove-claude-connection.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /claude-agent/api/containers:
+    get:
+      operationId: claudeAgentAPIContainers
+      summary: For ndl (bearer connection token): the system containers shared with the connection, their folders and whether it has a shell.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /claude-agent/api/containers/{container}/exec:
+    post:
+      operationId: claudeAgentAPIExec
+      summary: For ndl (bearer connection token): run one command as root in a shared container with a shell grant (command, cwd, timeout_sec). Commands that read .env files or environments are refused.
+      parameters:
+        - name: container
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
   /game-servers/{id}/players:
     get:
       operationId: listGameServerPlayers

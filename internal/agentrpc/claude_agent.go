@@ -103,7 +103,10 @@ func (h *Handler) execClaudeAgent(ctx context.Context, m *agentv1.ClaudeAgent) (
 			result = claudeagent.GrantResult{}
 		}
 	default:
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("claude agent action %q is not supported", action))
+		if !strings.HasPrefix(action, "conn-") && !strings.HasPrefix(action, "ct-") {
+			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("claude agent action %q is not supported", action))
+		}
+		result, err = h.claudeConn(ctx, action, req)
 	}
 	if err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)

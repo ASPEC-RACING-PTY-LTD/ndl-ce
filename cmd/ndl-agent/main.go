@@ -29,6 +29,15 @@ func main() {
 		fmt.Println("ndl-agent", buildinfo.Version, buildinfo.ID())
 		return
 	}
+	// The Claude Agent container runs this binary as its filter
+	// filesystem (claudeagent.ServeHidden); nothing else of the agent runs.
+	if len(os.Args) > 1 && os.Args[1] == "claude-fs" {
+		if err := claudeFS(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "claude-fs:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	dir := os.Getenv("NODAL_DATA_DIR")
 	if dir == "" {
 		dir = "/var/lib/ndl"

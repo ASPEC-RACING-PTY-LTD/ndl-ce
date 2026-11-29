@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -76,6 +75,7 @@ type caConfig struct {
 	TokenHash      string              `json:"token_hash,omitempty"`
 	Grants         []claudeagent.Grant `json:"grants"`
 	Applied        []caApplied         `json:"applied,omitempty"`
+	Connections    []caConn            `json:"connections,omitempty"`
 }
 
 type claudeAgentRPC interface {
@@ -87,6 +87,10 @@ type claudeAgentRPC interface {
 type caState struct {
 	mu    sync.Mutex
 	setup bool
+	// connBusy marks connections with a job running.
+	connBusy map[string]bool
+	// apply serialises changes to the agent container's mounts.
+	apply sync.Mutex
 }
 
 func (s *Server) caRPC() (claudeAgentRPC, bool) {
@@ -184,9 +188,11 @@ func (s *Server) getClaudeAgent(w http.ResponseWriter, r *http.Request) {
 		"enabled": s.caEnabled(ctx, p.User.ClusterID), "workload_id": c.WorkloadID, "state": c.State, "error": c.Error,
 		"log": c.Log, "name": c.Name, "permission_mode": c.PermissionMode, "permission_modes": claudeagent.PermissionModes,
 		"grants": c.Grants, "servers": s.caServers(ctx, p.User.ClusterID),
+		"containers": s.caConnGrantable(ctx, p.User.ClusterID, c.WorkloadID), "max_connections": claudeagent.MaxConnections,
 	}
 	running := c.WorkloadID != "" && s.caRunning(ctx, p.User.ClusterID, c.WorkloadID)
 	out["container_running"] = running
+	out["connections"] = s.caConnView(ctx, c, running)
 	if running && c.State == caStateReady {
 		if rpc, ok := s.caRPC(); ok {
 			var st claudeagent.Status
@@ -693,6 +699,8 @@ func (s *Server) putClaudeAgentGrants(w http.ResponseWriter, r *http.Request) {
 // when they changed) and rewrites CLAUDE.md. It reports whether the
 // container restarted.
 func (s *Server) caApplyGrants(ctx context.Context, clusterID, by string, grants []claudeagent.Grant) (bool, error) {
+	s.claudeAgent.apply.Lock()
+	defer s.claudeAgent.apply.Unlock()
 	c, err := s.caLoad(ctx, clusterID)
 	if err != nil {
 		return false, err
@@ -736,6 +744,8 @@ func (s *Server) caApplyGrants(ctx context.Context, clusterID, by string, grants
 		applied = append(applied, caApplied{ServerID: m.ServerID, Path: m.Path, Write: m.Write, Source: m.Source, Target: target})
 		mounts = append(mounts, lxc.Mount{Source: m.Source, Target: target, ReadOnly: !m.Write, Label: "Claude Agent"})
 	}
+	// The connections' folders stay as they are.
+	mounts = append(mounts, caConnMounts(c.Connections, "", nil)...)
 	if len(mounts) > lxc.MaxMounts {
 		return false, errBadRequest(fmt.Sprintf("at most %d folders can be granted", lxc.MaxMounts))
 	}
@@ -770,7 +780,7 @@ func (s *Server) caApplyGrants(ctx context.Context, clusterID, by string, grants
 				cc.Grants, cc.Applied = c.Grants, c.Applied
 				return nil
 			})
-			go s.caRollback(clusterID, c.WorkloadID, c.Applied, undo)
+			go s.caRollback(clusterID, c.WorkloadID, c.Applied, undo, caConnMounts(c.Connections, "", nil))
 			return true, errUnprocessable("the agent's container did not start with the new folders, so the previous folders are being put back: " + err.Error())
 		}
 	}
@@ -786,13 +796,12 @@ func (s *Server) caApplyGrants(ctx context.Context, clusterID, by string, grants
 
 // caRollback puts the previous mounts back, takes access to the new
 // folders away again and restarts the container.
-func (s *Server) caRollback(clusterID, workloadID string, prev []caApplied, undo []claudeagent.HostACL) {
+func (s *Server) caRollback(clusterID, workloadID string, prev []caApplied, undo []claudeagent.HostACL, conns []lxc.Mount) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	mounts := make([]lxc.Mount, 0, len(prev))
-	for _, a := range prev {
-		mounts = append(mounts, lxc.Mount{Source: a.Source, Target: a.Target, ReadOnly: !a.Write, Label: "Claude Agent"})
-	}
+	s.claudeAgent.apply.Lock()
+	defer s.claudeAgent.apply.Unlock()
+	mounts := append(caGameMounts(prev), conns...)
 	_, _ = s.Workloads.LifecycleCT(ctx, lxc.LifecycleRequest{WorkloadID: workloadID, Action: lxc.ActionMountsSet, Mounts: mounts})
 	if rpc, ok := s.caRPC(); ok && len(undo) > 0 {
 		_ = rpc.ClaudeAgent(ctx, "revoke", claudeagent.Request{WorkloadID: workloadID, ACLs: undo}, nil)
@@ -842,7 +851,7 @@ func (s *Server) removeClaudeAgent(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if _, err := s.caUpdate(ctx, clusterID, p.User.ID, func(cc *caConfig) error {
-		cc.WorkloadID, cc.State, cc.Error, cc.TokenHash, cc.Applied, cc.Log = "", "", "", "", nil, nil
+		cc.WorkloadID, cc.State, cc.Error, cc.TokenHash, cc.Applied, cc.Log, cc.Connections = "", "", "", "", nil, nil, nil
 		return nil
 	}); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -860,25 +869,14 @@ func (s *Server) caHasContainer(ctx context.Context, clusterID string) bool {
 
 // ---- the agent's own API (ndl) -------------------------------------------
 
-// caAgentAuth checks the bearer token ndl sends and returns the config and
-// the grant for the server named in the path (slug or id).
+// caAgentAuth checks the bearer token ndl sends. A connection's token
+// gets no game servers: those belong to the main connection.
 func (s *Server) caAgentAuth(w http.ResponseWriter, r *http.Request) (string, caConfig, bool) {
-	token := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
-	if !strings.HasPrefix(token, caTokenPrefix) {
-		writeErr(w, http.StatusUnauthorized, "agent token required")
-		return "", caConfig{}, false
+	clusterID, c, cn, ok := s.caAgentAuthAny(w, r)
+	if ok && cn != nil {
+		c.Grants = nil
 	}
-	cluster, err := s.Store.GetCluster(r.Context())
-	if err != nil || cluster == nil {
-		writeErr(w, http.StatusUnauthorized, "agent token is not valid")
-		return "", caConfig{}, false
-	}
-	c, err := s.caLoad(r.Context(), cluster.ID)
-	if err != nil || c.TokenHash == "" || subtle.ConstantTimeCompare([]byte(c.TokenHash), []byte(secutil.HashSHA256(token))) != 1 || !s.caEnabled(r.Context(), cluster.ID) {
-		writeErr(w, http.StatusUnauthorized, "agent token is not valid")
-		return "", caConfig{}, false
-	}
-	return cluster.ID, c, true
+	return clusterID, c, ok
 }
 
 func (s *Server) caAgentGrant(w http.ResponseWriter, r *http.Request) (string, claudeagent.Grant, bool) {
