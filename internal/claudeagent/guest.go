@@ -172,6 +172,9 @@ Description=No-dal Claude Agent connection %i: shared folders with secrets hidde
 
 [Service]
 Type=notify
+# systemd-tmpfiles sets /srv back to 0755 at boot; the main connection's
+# folders must stay out of other connections' reach.
+ExecStartPre=/bin/chmod 0700 /srv /home/claude
 ExecStart=/usr/local/lib/ndl-claude/ndl-agent claude-fs --config /etc/ndl-claude/conn/%i/fs.json
 Restart=always
 RestartSec=5

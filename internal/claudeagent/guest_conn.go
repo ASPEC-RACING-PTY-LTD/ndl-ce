@@ -80,6 +80,10 @@ func (g Guest) ConnSetup(ctx context.Context, c Connection) error {
 // ConnApply writes the connection's settings, API access, folder list and
 // CLAUDE.md, then restarts its filter filesystem and Remote Control.
 func (g Guest) ConnApply(ctx context.Context, c Connection, apiURL, token string) error {
+	// Setup is quick once installed, and brings the shared units up to date.
+	if err := g.Setup(ctx); err != nil {
+		return err
+	}
 	api, _ := json.Marshal(map[string]string{"url": apiURL, "token": token})
 	mounts := HideMounts(c)
 	if mounts == nil {
