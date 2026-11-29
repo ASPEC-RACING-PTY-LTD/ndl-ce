@@ -6,7 +6,7 @@ import (
 )
 
 func TestHiddenName(t *testing.T) {
-	for _, n := range []string{".env", ".env.local", ".ENV", ".env.bak.123", ".envrc", ".env.production.local.bak"} {
+	for _, n := range []string{".env", ".env.local", ".ENV", ".env.bak.123", ".envrc", ".env.production.local.bak", ".ssh", ".git-credentials", ".docker"} {
 		if !HiddenName(n) {
 			t.Errorf("%s must be hidden", n)
 		}
@@ -19,12 +19,12 @@ func TestHiddenName(t *testing.T) {
 }
 
 func TestSecretCommand(t *testing.T) {
-	for _, c := range []string{"cat .env", "cat zigzag-backend/.env.local", "grep KEY /root/x/.env", "cat /proc/1/environ", "printenv", "docker inspect api", "docker container inspect api", "docker compose config", "docker exec api env", "env"} {
+	for _, c := range []string{"cat .env", "cat zigzag-backend/.env.local", "grep KEY /root/x/.env", "cat /proc/1/environ", "printenv", "docker inspect api", "docker container inspect api", "docker compose config", "docker exec api env", "env", "cat ~/.ssh/id_rsa", "cat /root/.git-credentials", "cat .docker/config.json", "git credential fill", "git config credential.helper"} {
 		if SecretCommand(c) == "" {
 			t.Errorf("%q must be refused", c)
 		}
 	}
-	for _, c := range []string{"ls -la", "grep -r process.env src", "cat .env.example", "docker ps", "npm run build", "git status", "environment=1 make"} {
+	for _, c := range []string{"ls -la", "grep -r process.env src", "cat .env.example", "docker ps", "npm run build", "git status", "environment=1 make", "docker compose up -d", "ssh-keygen -l -f key.pub", "git push"} {
 		if why := SecretCommand(c); why != "" {
 			t.Errorf("%q refused: %s", c, why)
 		}

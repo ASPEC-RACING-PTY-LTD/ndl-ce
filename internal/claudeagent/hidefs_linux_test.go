@@ -23,6 +23,9 @@ func TestHideFS(t *testing.T) {
 		_ = os.WriteFile(filepath.Join(src, "app", name), []byte(body), 0o644)
 	}
 	_ = os.Symlink(".env", filepath.Join(src, "app", "link"))
+	_ = os.MkdirAll(filepath.Join(src, "app", ".ssh"), 0o700)
+	_ = os.WriteFile(filepath.Join(src, "app", ".ssh", "id_rsa"), []byte("KEY"), 0o600)
+	_ = os.WriteFile(filepath.Join(src, "app", ".git-credentials"), []byte("https://u:p@h"), 0o600)
 	srv, err := MountHidden(src, mnt)
 	if err != nil {
 		t.Skipf("cannot mount here: %v", err)
@@ -37,7 +40,7 @@ func TestHideFS(t *testing.T) {
 	if got := strings.Join(names, ","); got != ".env.example,link,main.js" {
 		t.Fatalf("listing %s", got)
 	}
-	for _, p := range []string{".env", ".env.local", "link"} {
+	for _, p := range []string{".env", ".env.local", "link", ".ssh/id_rsa", ".git-credentials"} {
 		if b, err := os.ReadFile(filepath.Join(app, p)); err == nil {
 			t.Fatalf("%s readable: %s", p, b)
 		}
