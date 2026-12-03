@@ -32,6 +32,25 @@ func lockImage(img string) (func(), error) {
 	}, nil
 }
 
+func imageMountLockPath(img string) string { return img + ".mount-lock" }
+
+// lockImageMount serialises mounting an image across processes. It blocks:
+// a mount takes well under a second.
+func lockImageMount(img string) (func(), error) {
+	f, err := os.OpenFile(imageMountLockPath(img), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("lock container disk mount: %w", err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("lock container disk mount: %w", err)
+	}
+	return func() {
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		_ = f.Close()
+	}, nil
+}
+
 // imageLocked reports whether a resize holds the image.
 func imageLocked(img string) bool {
 	f, err := os.Open(imageLockPath(img))

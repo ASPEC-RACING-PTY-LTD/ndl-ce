@@ -43,11 +43,12 @@ func prepareCT(e *lxc.Engine, args []string) error {
 			return err
 		}
 	}
-	// Storage mounts: remount image-backed pool folders, then refuse to
-	// start while a pool filesystem is missing rather than bind the empty
-	// folder underneath it.
+	// Storage mounts: remount image-backed pool folders, and the disk of any
+	// other container a folder is borrowed from (Claude Agent connections),
+	// then refuse to start while a pool filesystem is missing rather than
+	// bind the empty folder underneath it.
 	for _, m := range applied.Spec.Mounts {
-		if err := d.EnsureDirectoryRootMounted(context.Background(), m.Source); err != nil {
+		if err := d.EnsureEnclosingRootsMounted(context.Background(), m.Source); err != nil {
 			return err
 		}
 	}

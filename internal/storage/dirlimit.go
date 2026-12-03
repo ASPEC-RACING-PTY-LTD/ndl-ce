@@ -501,7 +501,48 @@ func (d Directory) EnsureDirectoryRootMounted(ctx context.Context, abs string) e
 	if imageLocked(img) {
 		return ErrDiskResizing
 	}
+	// Containers start in parallel at boot, and a container that borrows a
+	// folder from another one mounts that one's image too. Serialise the
+	// mount and check again under the lock, so an image is never mounted
+	// twice (two r/w ext4 mounts of one image corrupt it).
+	unlock, err := lockImageMount(img)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if d.containerRootMounted(abs) {
+		return nil
+	}
 	return d.mountRoot(ctx, abs, img)
+}
+
+// isContainerRootDir reports whether p is <storage>/volumes/container-root/<id>.
+func isContainerRootDir(p string) bool {
+	parent := path.Dir(p)
+	return path.Base(parent) == ClassContainerRoot && path.Base(path.Dir(parent)) == "volumes"
+}
+
+// EnsureEnclosingRootsMounted mounts every sized container-root image that
+// holds abs, outermost first, then abs itself if it is one. A folder borrowed
+// from inside another container's disk exists only once that disk is mounted,
+// and its owner may not have started yet.
+func (d Directory) EnsureEnclosingRootsMounted(ctx context.Context, abs string) error {
+	abs = path.Clean(abs)
+	if abs == "" || abs == "/" || strings.Contains(abs, "..") || !strings.HasPrefix(abs, "/") {
+		return fmt.Errorf("container root path is invalid")
+	}
+	chain := []string{abs}
+	for p := path.Dir(abs); p != "/"; p = path.Dir(p) {
+		if isContainerRootDir(p) {
+			chain = append(chain, p)
+		}
+	}
+	for i := len(chain) - 1; i >= 0; i-- {
+		if err := d.EnsureDirectoryRootMounted(ctx, chain[i]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (d Directory) mountRoot(ctx context.Context, abs, img string) error {
