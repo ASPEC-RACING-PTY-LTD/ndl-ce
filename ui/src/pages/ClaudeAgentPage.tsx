@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import {
   createClaudeConnection,
   putClaudeConnection,
@@ -382,14 +382,15 @@ function ModeFields({
   onName: (v: string) => void;
   onMode: (v: string) => void;
 }) {
+  const uid = useId();
   return (
     <>
       <div className="field">
-        <label className="field-label" htmlFor="ca-name">
+        <label className="field-label" htmlFor={`${uid}-name`}>
           Name on claude.ai
         </label>
         <input
-          id="ca-name"
+          id={`${uid}-name`}
           className="field-input"
           value={name}
           maxLength={40}
@@ -397,11 +398,11 @@ function ModeFields({
         />
       </div>
       <div className="field">
-        <label className="field-label" htmlFor="ca-mode">
+        <label className="field-label" htmlFor={`${uid}-mode`}>
           Permissions in chats
         </label>
         <select
-          id="ca-mode"
+          id={`${uid}-mode`}
           className="field-input"
           value={mode}
           onChange={(e) => onMode(e.target.value)}
@@ -1267,7 +1268,6 @@ function ConnectionForm({
   const [grants, setGrants] = useState<ClaudeAgentContainerGrant[]>(
     conn?.containers ?? [],
   );
-  const [pick, setPick] = useState("");
   const free = (data.containers ?? []).filter(
     (c) => !grants.some((g) => g.id === c.id),
   );
@@ -1339,38 +1339,35 @@ function ConnectionForm({
         </fieldset>
       ))}
       {free.length > 0 ? (
-        <div className="btn-row">
+        <div className="field">
           <select
-            aria-label="System container"
+            aria-label="Add a system container"
             className="field-input"
-            value={pick}
-            onChange={(e) => setPick(e.target.value)}
+            value=""
+            onChange={(e) => {
+              const c = free.find((x) => x.id === e.target.value);
+              if (c) {
+                setGrants([
+                  ...grants,
+                  { id: c.id, name: c.name, folders: ["root"], shell: false },
+                ]);
+              }
+            }}
           >
-            <option value="">Choose a system container</option>
+            <option value="">Add a system container…</option>
             {free.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
               </option>
             ))}
           </select>
-          <button
-            className="btn btn-secondary"
-            type="button"
-            disabled={!pick}
-            onClick={() => {
-              const c = free.find((x) => x.id === pick);
-              if (c) {
-                setGrants([
-                  ...grants,
-                  { id: c.id, name: c.name, folders: ["root"], shell: false },
-                ]);
-                setPick("");
-              }
-            }}
-          >
-            Add container
-          </button>
         </div>
+      ) : null}
+      {grants.length === 0 ? (
+        <p className="muted">
+          No containers yet: this connection will only have its own working
+          folder.
+        </p>
       ) : null}
       <div className="btn-row">
         <button

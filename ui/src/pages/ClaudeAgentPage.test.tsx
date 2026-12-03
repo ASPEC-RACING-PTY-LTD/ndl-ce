@@ -134,6 +134,30 @@ describe("Claude Agent", () => {
     ]);
   });
 
+  it("adds a connection with the container picked from the list, no extra click", async () => {
+    setAutoConfirm(true);
+    const calls = mock({
+      containers: [
+        { id: "ct1", name: "GGL", slug: "ggl", status: "running" },
+        { id: "ct2", name: "ZZL", slug: "zzl", status: "running" },
+      ],
+      connections: [],
+      max_connections: 8,
+    });
+    render(<ClaudeAgentPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add connection" }));
+    const form = screen.getByLabelText("Add a system container").closest("form")!;
+    fireEvent.change(within(form).getByLabelText("Name on claude.ai"), { target: { value: "GGL" } });
+    fireEvent.change(screen.getByLabelText("Add a system container"), { target: { value: "ct1" } });
+    expect(screen.getByRole("group", { name: "GGL" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Shell/ }));
+    fireEvent.click(within(form).getByRole("button", { name: "Add connection" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/api/v1/claude-agent/connections")).toBe(true));
+    const body = JSON.parse(calls.find((c) => c.path === "/api/v1/claude-agent/connections")!.body!);
+    expect(body.containers).toEqual([{ id: "ct1", name: "GGL", folders: ["root"], shell: true }]);
+    setAutoConfirm(false);
+  });
+
   it("removes the agent after confirming", async () => {
     setAutoConfirm(true);
     const calls = mock({});
