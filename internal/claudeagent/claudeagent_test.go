@@ -279,3 +279,12 @@ func TestHostGrantTouchesOnlyWhatLacksAccess(t *testing.T) {
 		t.Fatal("mask ignored")
 	}
 }
+
+// Remote Control can hang on SIGTERM while it starts, and a connection's
+// apply restarts it right after the container boots; every unit must give
+// up quickly instead of waiting systemd's default 90 seconds.
+func TestUnitsStopQuickly(t *testing.T) {
+	if n := strings.Count(setupScript, "\nTimeoutStopSec=10\n"); n != 3 {
+		t.Fatalf("TimeoutStopSec=10 in %d units, want 3", n)
+	}
+}

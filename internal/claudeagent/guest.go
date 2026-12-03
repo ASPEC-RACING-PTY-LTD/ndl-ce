@@ -82,6 +82,9 @@ StandardOutput=null
 StandardError=journal
 Restart=on-failure
 RestartSec=15
+# Remote Control can ignore SIGTERM while it starts; don't wait the default
+# 90 seconds for it on every restart.
+TimeoutStopSec=10
 
 [Install]
 WantedBy=multi-user.target
@@ -162,6 +165,9 @@ StandardOutput=null
 StandardError=journal
 Restart=on-failure
 RestartSec=15
+# Remote Control can ignore SIGTERM while it starts; don't wait the default
+# 90 seconds for it on every restart.
+TimeoutStopSec=10
 
 [Install]
 WantedBy=multi-user.target
@@ -178,6 +184,7 @@ ExecStartPre=/bin/chmod 0700 /srv /home/claude
 ExecStart=/usr/local/lib/ndl-claude/ndl-agent claude-fs --config /etc/ndl-claude/conn/%i/fs.json
 Restart=always
 RestartSec=5
+TimeoutStopSec=10
 
 [Install]
 WantedBy=multi-user.target
