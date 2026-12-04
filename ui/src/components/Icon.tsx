@@ -56,9 +56,47 @@ export type IconName =
   | "globe"
   | "logout"
   | "check"
-  | "bell";
+  | "bell"
+  | "database"
+  | "flow"
+  | "layers"
+  | "chat"
+  | "box"
+  | "registry"
+  | "cpu"
+  | "plan";
 
 const PATHS: Record<IconName, ReactNode> = {
+  database: (
+    <>
+      <ellipse cx="8" cy="3.8" rx="5" ry="1.8" />
+      <path d="M3 3.8v8.4c0 1 2.2 1.8 5 1.8s5-.8 5-1.8V3.8M3 8c0 1 2.2 1.8 5 1.8S13 9 13 8" />
+    </>
+  ),
+  flow: (
+    <>
+      <rect x="1.8" y="2.2" width="4.4" height="3.4" rx=".8" />
+      <rect x="9.8" y="10.4" width="4.4" height="3.4" rx=".8" />
+      <path d="M6.2 3.9h2.6a1.6 1.6 0 0 1 1.6 1.6v1.6M12 8.4v2M8 12.1H5.6A1.6 1.6 0 0 1 4 10.5V5.6" />
+    </>
+  ),
+  layers: <path d="m8 2 6 3.2-6 3.2-6-3.2L8 2zM2 8.1l6 3.2 6-3.2M2 11l6 3.2 6-3.2" />,
+  chat: <path d="M2.5 3.5h11v7.2H7.2L4.4 13v-2.3H2.5V3.5zM5 6.2h6M5 8.2h4" />,
+  box: <path d="m8 1.8 5.6 3v6.4L8 14.2l-5.6-3V4.8L8 1.8zM2.6 4.9 8 7.9l5.4-3M8 7.9v6.2" />,
+  registry: (
+    <>
+      <rect x="2" y="2.5" width="12" height="4" rx=".8" />
+      <rect x="2" y="9.5" width="12" height="4" rx=".8" />
+      <path d="M4.5 4.5h.01M4.5 11.5h.01M7 4.5h4M7 11.5h4" />
+    </>
+  ),
+  cpu: (
+    <>
+      <rect x="4" y="4" width="8" height="8" rx="1" />
+      <path d="M6.5 6.5h3v3h-3zM6 1.8V4M10 1.8V4M6 12v2.2M10 12v2.2M1.8 6H4M1.8 10H4M12 6h2.2M12 10h2.2" />
+    </>
+  ),
+  plan: <path d="M3 2.5h10v11H3zM5.5 5.5h5M5.5 8h5M5.5 10.5h3" />,
   shield: <path d="M8 1.8 13 3.6v4c0 3.2-2.1 5.6-5 6.6-2.9-1-5-3.4-5-6.6v-4L8 1.8zM5.8 8l1.6 1.6 2.9-3" />,
   key: (
     <>
@@ -313,7 +351,7 @@ export function navIcon(label: string): IconName {
     case "Uptime":
       return "activity";
     case "OCI Containers":
-      return "workloads";
+      return "cloud";
     case "Node":
       return "node";
     case "Storage":
@@ -350,6 +388,38 @@ export function navIcon(label: string): IconName {
       return "events";
     case "Groups":
       return "users";
+    case "VMs":
+      return "monitor";
+    case "Templates":
+      return "layers";
+    case "Registries":
+      return "registry";
+    case "Components":
+      return "box";
+    case "Docker":
+      return "box";
+    case "CodeHold":
+      return "flow";
+    case "Claude Agent":
+      return "chat";
+    case "Databases":
+      return "database";
+    case "Alerts":
+      return "bell";
+    case "Automation":
+      return "flow";
+    case "Access control":
+      return "key";
+    case "Helix":
+      return "lock";
+    case "System":
+      return "settings";
+    case "Ask":
+      return "chat";
+    case "Plans":
+      return "plan";
+    case "Overview":
+      return "dashboard";
     default:
       return "info";
   }

@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { getHealth } from "../api/client";
-import type { HealthResponse } from "../api/types";
 import { useNavDisclosure, useVisibleNav } from "../nav/NavDisclosure";
-import type { NavModule } from "../nav/modules";
-import { ADMIN_SECTIONS, INSTANCE_SECTIONS, isAdminPath, isInstancePath, visibleSections } from "../nav/sections";
-import { useNavLayout } from "../appearance/state";
+import { ADMIN_SECTIONS, INSTANCE_SECTIONS, visibleSections } from "../nav/sections";
+import { hadAreaBar, modernNav, type ModernNavShow, type NavGroup } from "../nav/sidebar";
+import { gameServerIdFromPath } from "../nav/gameServers";
+import { CreateMenu } from "../nav/AreaFrames";
+import { useInstanceLayout, useNavLayout } from "../appearance/state";
 import { selectedTargetFromPath, viewFromPath } from "../nav/match";
 import { saveLastView } from "../nav/prefs";
 import { navigate, usePath } from "../router";
@@ -22,63 +22,43 @@ import { NAV_ORDER_KEY, applyNavOrder, moveNavItem, type NavOrder } from "../nav
 import { NotificationBell } from "./shell/NotificationBell";
 import { GlobalSearch } from "./shell/GlobalSearch";
 import { UpdateBanner } from "./shell/UpdateBanner";
+import { HealthStrip } from "./shell/HealthStrip";
 
 const SIDEBAR_KEY = "ndl-sidebar-collapsed";
+const CLOSED_GROUPS_KEY = "ndl-sidebar-closed-groups";
 
-type NavGroup = { label: string; items: NavModule[] };
+export { modernNav };
+export type { ModernNavShow };
+
+function loadClosed(): string[] {
+  try {
+    const raw = JSON.parse(storageGet(CLOSED_GROUPS_KEY) || "[]");
+    return Array.isArray(raw) ? raw.filter((v): v is string => typeof v === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
 /**
- * modernShow says which modern sidebar entries a person may open. People
- * without a role see only the entries for items shared with them.
+ * modernShow says which always-present sidebar entries a person may open.
+ * People without a role see only the entries for items shared with them.
  */
-export function modernShow(user: ItemUser | null, capabilityOn: (id: string) => boolean): ModernNavShow {
+export function modernShow(user: ItemUser | null): ModernNavShow {
   if (hasRoleAccess(user)) {
     return {};
   }
   const has = (kind: ItemKind, perm?: string) => hasItemAccess(user, kind, perm);
   return {
     dashboard: false,
-    instance: visibleSections(INSTANCE_SECTIONS, user, capabilityOn).length > 0,
     terminal: has("workload", "terminal.open") || has("node", "terminal.open"),
     files: has("workload", "files.read") || has("node", "files.read"),
   };
-}
-
-/**
- * modernNav is the short sidebar of the modern layout: Dashboard, the
- * Compute pages and one Administration entry under Management. Everything else is reached
- * from each area's page bar.
- */
-export type ModernNavShow = { dashboard?: boolean; instance?: boolean; terminal?: boolean; files?: boolean };
-
-export function modernNav(showAdmin: boolean, show: ModernNavShow = {}): NavGroup[] {
-  const on = (k: keyof ModernNavShow) => show[k] !== false;
-  const compute: NavModule[] = [
-    { id: "instance", href: "/instance", label: "Instance", group: "Compute", match: isInstancePath },
-    { id: "terminal", href: "/terminal", label: "Terminal", group: "Compute", match: (p: string) => p === "/terminal" },
-    { id: "files", href: "/files", label: "Files", group: "Compute", match: (p: string) => p === "/files" },
-  ].filter((item) => on(item.id as keyof ModernNavShow));
-  const groups: NavGroup[] = [];
-  if (on("dashboard")) {
-    groups.push({ label: "Overview", items: [{ id: "dashboard", href: "/", label: "Dashboard", group: "Overview", match: (p) => p === "/" }] });
-  }
-  if (compute.length > 0) {
-    groups.push({ label: "Compute", items: compute });
-  }
-  if (showAdmin) {
-    groups.push({
-      label: "Management",
-      items: [{ id: "admin", href: "/admin", label: "Administration", group: "Management", match: isAdminPath }],
-    });
-  }
-  return groups;
 }
 
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePath();
   const session = useSession();
   const user = session.status === "ready" ? session.user : null;
-  const [health, setHealth] = useState<HealthResponse | null>(null);
   const [collapsed, setCollapsed] = useState(() => {
     const saved = storageGet(SIDEBAR_KEY);
     if (saved === "1") {
@@ -89,28 +69,6 @@ export function Shell({ children }: { children: ReactNode }) {
     }
     return typeof window !== "undefined" ? window.innerWidth < 1366 : false;
   });
-
-  useEffect(() => {
-    let cancelled = false;
-    async function tick() {
-      try {
-        const value = await getHealth();
-        if (!cancelled) {
-          setHealth(value);
-        }
-      } catch {
-        if (!cancelled) {
-          setHealth(null);
-        }
-      }
-    }
-    void tick();
-    const id = window.setInterval(() => void tick(), 15000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-    };
-  }, []);
 
   useEffect(() => {
     if (selectedTargetFromPath(path)) {
@@ -128,10 +86,23 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const [navOrder, setNavOrder] = usePref<NavOrder>(NAV_ORDER_KEY, {});
   const [layout] = useNavLayout();
+  const [instanceLayout] = useInstanceLayout();
   const { capabilityOn } = useNavDisclosure();
   const classic = useVisibleNav();
-  const showAdmin = visibleSections(ADMIN_SECTIONS, user, capabilityOn).length > 0;
-  const groups = applyNavOrder(layout === "classic" ? classic : modernNav(showAdmin, modernShow(user, capabilityOn)), navOrder);
+  const instance = visibleSections(INSTANCE_SECTIONS, user, capabilityOn);
+  const admin = visibleSections(ADMIN_SECTIONS, user, capabilityOn);
+  const groups: NavGroup[] = applyNavOrder(layout === "classic" ? classic : modernNav(instance, admin, modernShow(user)), navOrder);
+  const [closed, setClosed] = useState<string[]>(loadClosed);
+  const current = groups.flatMap((g) => g.items.map((item) => ({ group: g.label, item }))).find((x) => x.item.match(path));
+  const areaBar = hadAreaBar(path, layout, instanceLayout, Boolean(gameServerIdFromPath(path)));
+
+  function toggleGroup(label: string) {
+    setClosed((cur) => {
+      const next = cur.includes(label) ? cur.filter((l) => l !== label) : [...cur, label];
+      storageSet(CLOSED_GROUPS_KEY, JSON.stringify(next));
+      return next;
+    });
+  }
   const navMenu = useContextMenu();
   const [drag, setDrag] = useState<{ group: string; id: string } | null>(null);
   const [dropAt, setDropAt] = useState<{ id: string; after: boolean } | null>(null);
@@ -156,8 +127,6 @@ export function Shell({ children }: { children: ReactNode }) {
       return next;
     });
   }
-  const healthOk = health?.status === "ok";
-  const healthLabel = healthOk ? "Healthy" : health ? "Degraded" : "Unavailable";
 
   return (
     <div className={collapsed ? "shell is-collapsed" : "shell"}>
@@ -188,9 +157,22 @@ export function Shell({ children }: { children: ReactNode }) {
           {(
             groups.map((group) => {
               const ids = group.items.map((item) => item.id);
+              // The group holding the open page always stays open.
+              const isClosed = closed.includes(group.label) && current?.group !== group.label;
+              const listId = `nav-group-${group.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
               return (
-                <div className="nav-group" key={group.label}>
-                  <p className="nav-group-label">{group.label}</p>
+                <div className={isClosed ? "nav-group is-closed" : "nav-group"} key={group.label}>
+                  <button
+                    type="button"
+                    className="nav-group-label"
+                    aria-expanded={!isClosed}
+                    aria-controls={listId}
+                    onClick={() => toggleGroup(group.label)}
+                  >
+                    <span>{group.label}</span>
+                    <Icon name="chevron-down" size={12} />
+                  </button>
+                  <div className="nav-group-items" id={listId} hidden={isClosed && !collapsed}>
                   {group.items.map((item, i) => (
                     <Link
                       key={item.href}
@@ -256,6 +238,7 @@ export function Shell({ children }: { children: ReactNode }) {
                       <span className="nav-link-label">{item.label}</span>
                     </Link>
                   ))}
+                  </div>
                 </div>
               );
             })
@@ -267,18 +250,26 @@ export function Shell({ children }: { children: ReactNode }) {
       </aside>
       <div className="shell-body">
         <header className="shell-header">
-          <span
-            className={`health-chip ${healthOk ? "is-ok" : health ? "is-warn" : "is-bad"}`}
-            title={healthOk ? "Control plane is available" : "Control plane health is unavailable"}
-          >
-            <Icon name={healthOk ? "success" : health ? "warning" : "error"} size={14} />
-            {healthLabel}
-          </span>
+          <nav className="shell-crumbs" aria-label="Location">
+            {current ? (
+              <>
+                <span className="shell-crumb-group">{current.group}</span>
+                <span className="shell-crumb-sep" aria-hidden="true">/</span>
+                <span className="shell-crumb-page" aria-current="page">
+                  {current.item.label}
+                </span>
+              </>
+            ) : null}
+          </nav>
           <GlobalSearch />
-          <div className="shell-tools">{user ? <NotificationBell /> : null}</div>
+          <div className="shell-tools">
+            {user ? <HealthStrip /> : null}
+            {user ? <CreateMenu /> : null}
+            {user ? <NotificationBell /> : null}
+          </div>
         </header>
         <ContextMenu menu={navMenu.menu} onClose={navMenu.close} />
-        <main id="main" className="shell-main">
+        <main id="main" className="shell-main" data-area-bar={areaBar ? "" : undefined}>
           <UpdateBanner />
           <HostDiskBanner enabled={hasGrant(user, "storage.read")} />
           {children}

@@ -1,6 +1,5 @@
 import { useState } from "react";
 import {
-  getHealth,
   getNodeMetrics,
   listEvents,
   listNetworks,
@@ -17,14 +16,14 @@ import { ErrorState } from "../components/EmptyState";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { Icon } from "../components/Icon";
 import { Link } from "../components/Link";
-import { MetricChart, lastPoint } from "../components/MetricChart";
+import { lastPoint } from "../components/MetricChart";
+import { HostMonitor } from "../components/HostMonitor";
 import { PageHeader } from "../components/PageHeader";
 import { StatusBadge } from "../components/StatusBadge";
-import { formatBytes, formatPercent, formatWhen } from "../format";
+import { formatBytes, formatPercent, formatWhen, honestStatus } from "../format";
 import { eventHeadline, humanTaskMessage, taskIntentTitle } from "../humanize";
-import { metricLabel } from "../labels";
 import { SummaryCard } from "../ui/SummaryCard";
-import { FeatureCards } from "../components/FeatureCards";
+import { TONE_LABEL, useControlPlane, useHostScope, useServiceScopes, workloadScope, type ScopeHealth, type Tone } from "../health/model";
 import { CodeholdPendingBanner } from "../components/CodeholdPendingBanner";
 import { useSession } from "../session";
 import { useQuery } from "../query";
@@ -45,14 +44,16 @@ export function DashboardPage() {
   const flowsOff = flowsOffByUpdate(flowsQ.data?.items ?? []).length;
   const nodesQ = useQuery("nodes", () => listNodes(), 15000);
   const node: NodeSummary | null = nodesQ.data?.[0] ?? null;
-  const metricsQ = useQuery(`node-metrics:${node?.id ?? ""}`, () => (node ? getNodeMetrics(node.id) : Promise.resolve(null)), 15000);
+  const metricsQ = useQuery(`node-metrics:${node?.id ?? ""}:60`, () => (node ? getNodeMetrics(node.id, { minutes: 60 }) : Promise.resolve(null)), 15000);
   const metrics: MetricsResponse | null = metricsQ.data ?? null;
   const eventsQ = useQuery("events", () => listEvents(), 10000);
   const tasksQ = useQuery("tasks", () => listTasks(), 5000);
   const poolsQ = useQuery("pools", () => listPools(), 15000);
   const networksQ = useQuery("networks", () => listNetworks(), 30000);
   const workloadsQ = useQuery("workloads", () => listWorkloads(), 10000);
-  const healthQ = useQuery("health", () => getHealth(), 30000);
+  const control = useControlPlane(30000);
+  const host = useHostScope();
+  const { services, loading: servicesLoading } = useServiceScopes();
   const recoveryQ = useQuery("platform-backup", () => getPlatformBackup().catch(() => null), 60000);
   const recovery = recoveryQ.data?.health;
   const recoveryProblem = recoveryQ.data?.snapshot?.error || recoveryQ.data?.envelope?.error;
@@ -78,7 +79,6 @@ export function DashboardPage() {
     stopped: wlItems.filter((w) => w.status === "stopped").length,
     other: wlItems.filter((w) => w.status !== "running" && w.status !== "stopped").length,
   };
-  const healthOk = healthQ.data ? healthQ.data.status === "ok" : healthQ.error ? false : null;
   const loaded = setupLoaded && tasksLoaded;
   const [openEvent, setOpenEvent] = useState<string | null>(null);
   const [openTask, setOpenTask] = useState<string | null>(null);
@@ -133,106 +133,98 @@ export function DashboardPage() {
     dismiss([...visibleAttention.map(attentionKey), ...visibleFailed.map(taskKey)]);
   }
 
+  const scopes: ScopeHealth[] = [
+    ...(host ? [host] : []),
+    control,
+    {
+      id: "node",
+      label: "Node",
+      href: "/node",
+      tone: !node ? (nodesLoaded ? "warn" : "unknown") : node.stale ? "warn" : toneOf(node.status),
+      value: node ? honestStatus(node.status) : nodesLoaded ? "Not enrolled" : "Loading",
+      detail: node ? `${node.name}${node.stale ? " · stale" : ""}` : "No local node",
+      issue: node && (node.stale || toneOf(node.status) === "bad") ? `Node ${node.name} is ${node.stale ? "stale" : honestStatus(node.status).toLowerCase()}.` : undefined,
+    },
+    ...(workloadsLoaded || workloadsQ.error ? [workloadScope(workloadsQ.data?.items, workloadsQ.error)] : []),
+    {
+      id: "storage",
+      label: "Storage pools",
+      href: "/storage",
+      tone: !poolsLoaded ? "unknown" : pools.length === 0 ? "warn" : pools.some((p) => toneOf(p.status) === "bad") ? "bad" : poolWarn ? "warn" : "ok",
+      value: !poolsLoaded ? "Loading" : `${pools.length} pool${pools.length === 1 ? "" : "s"}`,
+      detail: poolWarnText || (pools.length ? `${formatBytes(usableBytes)} free` : "No pool yet"),
+    },
+    ...(recoveryQ.data
+      ? [
+          {
+            id: "recovery",
+            label: "Disaster recovery",
+            href: "/backups",
+            tone: (recoveryProblem ? "bad" : !recovery?.checked_at ? "unknown" : (recovery.missing ?? 0) + (recovery.stale ?? 0) > 0 ? "warn" : "ok") as Tone,
+            value: recovery?.checked_at ? `${recovery.recoverable ?? 0}/${recovery.total ?? 0} recoverable` : "Not checked",
+            detail: recoveryProblem || (recovery?.checked_at ? `${recovery.stale ?? 0} stale · ${recovery.missing ?? 0} missing` : "Checked after each platform backup"),
+            issue: recoveryProblem
+              ? `Platform backup: ${recoveryProblem}`
+              : (recovery?.missing ?? 0) + (recovery?.stale ?? 0) > 0
+                ? `Disaster recovery: ${recovery?.missing ?? 0} missing and ${recovery?.stale ?? 0} stale.`
+                : undefined,
+          },
+        ]
+      : []),
+    ...services,
+  ];
+  const scopeIssues = scopes.filter((s) => s.issue && (s.tone === "bad" || s.tone === "warn"));
+  const troubled = scopes.filter((s) => s.tone === "bad" || s.tone === "warn").length;
+  const totalAttention = attentionCount + scopeIssues.length;
+
   return (
-    <section className="page" aria-labelledby="dashboard-heading">
-      <PageHeader id="dashboard-heading" title="Dashboard" kicker="Appliance health and capacity" />
+    <section className="page dash" aria-labelledby="dashboard-heading">
+      <PageHeader
+        id="dashboard-heading"
+        title="Dashboard"
+        kicker={node ? `${node.name} · ${node.host_os || "host OS not reported"}${node.cpu_model ? ` · ${node.cpu_model}` : ""}` : "Appliance health and capacity"}
+      />
       {error ? <ErrorState>{error}</ErrorState> : null}
       <CodeholdPendingBanner />
-      <div className="summary-grid">
-        <SummaryCard
-          label="Node"
-          value={node ? <StatusBadge status={node.status} /> : nodesLoaded ? "Not enrolled" : "Loading"}
-          meta={`${node?.name || "No local node"}${node?.stale ? " · stale" : ""}`}
-        />
-        <SummaryCard
-          label="Workloads"
-          value={workloadsLoaded ? `${workloadCounts.running} running` : "Collecting"}
-          meta={
-            workloadsLoaded
-              ? `${workloadCounts.stopped} stopped${workloadCounts.other ? ` · ${workloadCounts.other} other` : ""}`
-              : "Loading workload counts"
-          }
-        />
-        <SummaryCard
-          label="CPU"
-          value={cpuNow != null ? formatPercent(cpuNow) : "Collecting"}
-          meta={node?.cpu_cores ? `${node.cpu_cores} cores` : "Host CPU"}
-        />
-        <SummaryCard
-          label="Memory"
-          value={
-            memNow != null && node?.memory_bytes
-              ? `${formatBytes(memNow)} / ${formatBytes(node.memory_bytes)}`
-              : node
-                ? formatBytes(node.memory_bytes)
-                : "Not reported"
-          }
-          meta={healthOk == null ? "Control plane loading" : healthOk ? "Control plane available" : "Control plane unavailable"}
-        />
-        <SummaryCard
-          label="Storage"
-          value={!poolsLoaded ? "Collecting" : pools.length ? formatBytes(usableBytes) : "Not reported"}
-          meta={
-            !poolsLoaded
-              ? "Loading storage"
-              : pools.length
-                ? `${formatBytes(physicalUsedBytes)} used · ${formatBytes(provisionedBytes)} logical`
-                : "No pool yet"
-          }
-        />
-        {recoveryQ.data ? (
-          <SummaryCard
-            label="Disaster recovery"
-            value={recovery?.checked_at ? `${recovery.recoverable ?? 0} of ${recovery.total ?? 0} recoverable` : "Not checked"}
-            meta={
-              recoveryProblem
-                ? recoveryProblem
-                : recovery?.checked_at
-                  ? `${recovery.stale ?? 0} stale · ${recovery.missing ?? 0} missing`
-                  : "Checked after each platform backup"
-            }
-            tone={recoveryProblem ? "danger" : (recovery?.missing ?? 0) + (recovery?.stale ?? 0) > 0 ? "warn" : undefined}
-          />
-        ) : null}
-        <SummaryCard
-          label="Tasks"
-          value={!tasksLoaded ? "Collecting" : `${tasks.filter((t) => t.state === "running").length} running`}
-          meta={!tasksLoaded ? "Loading tasks" : failedTasks.length ? `${failedTasks.length} failed` : "No recent failures"}
-          tone={tasksLoaded && failedTasks.length ? "danger" : undefined}
-        />
-      </div>
-      <div className="meter-grid">
-        <div className="meter">
-          <div className="meter-head">
-            <h2>{metricLabel("cpu.busy_ratio")}</h2>
-            <span className="meter-value">{cpuNow != null ? formatPercent(cpuNow) : "Collecting"}</span>
-          </div>
-          <Meter series={cpuSeries} overall={metrics?.status} />
-        </div>
-        <div className="meter">
-          <div className="meter-head">
-            <h2>{metricLabel("memory.used_bytes")}</h2>
-            <span className="meter-value">
-              {memNow != null && node?.memory_bytes
-                ? `${formatBytes(memNow)} / ${formatBytes(node.memory_bytes)}`
-                : "Collecting"}
-            </span>
-          </div>
-          <Meter series={memSeries} overall={metrics?.status} />
-        </div>
-      </div>
-      <FeatureCards />
-      <section className="section">
+
+      <section className="section" aria-labelledby="dash-health">
         <div className="section-head">
-          <h2>Attention</h2>
+          <h2 id="dash-health">Health</h2>
+          <span className={troubled ? "dash-health-sum is-warn" : "dash-health-sum"}>
+            {troubled ? `${troubled} of ${scopes.length} scopes need attention` : servicesLoading ? "Checking every scope" : `All ${scopes.length} scopes healthy`}
+          </span>
+        </div>
+        <div className="scope-grid">
+          {scopes.map((s) => (
+            <Link key={s.id} href={s.href} className={`scope-row is-${s.tone}`} title={TONE_LABEL[s.tone]}>
+              <span className="health-pip" aria-hidden="true" />
+              <span className="scope-label">{s.label}</span>
+              <span className="scope-value">{s.value}</span>
+              <span className="scope-detail">{s.detail}</span>
+              <span className="visually-hidden">{TONE_LABEL[s.tone]}</span>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <section className="section" aria-labelledby="dash-attention">
+        <div className="section-head">
+          <h2 id="dash-attention">
+            Attention{totalAttention ? <span className="count-tag">{totalAttention}</span> : null}
+          </h2>
           {attentionCount > 0 ? (
             <button className="btn btn-ghost btn-sm" type="button" onClick={dismissAll}>
-              Dismiss all
+              Dismiss notices
             </button>
           ) : null}
         </div>
-        {attentionCount > 0 ? (
-          <div className="stack">
+        {totalAttention > 0 ? (
+          <div className="stack stack-sm">
+            {scopeIssues.map((s) => (
+              <p key={`scope:${s.id}`} className={s.tone === "bad" ? "banner banner-error" : "banner banner-warn"} role="status">
+                <span>{s.issue}</span> <Link href={s.href}>Open {s.label}</Link>
+              </p>
+            ))}
             {pendingApprovals > 0 ? (
               <p className="banner banner-warn" role="status">
                 {pendingApprovals === 1 ? "1 automation flow is" : `${pendingApprovals} automation flows are`} waiting for approval.{" "}
@@ -247,7 +239,9 @@ export function DashboardPage() {
             ) : null}
             {visibleAttention.map((item) => (
               <p key={item.href} className="banner banner-warn" role="status">
-                {item.text} <Link href={item.href}>Open</Link>{" "}
+                <span>
+                  {item.text} <Link href={item.href}>Open</Link>
+                </span>
                 <button className="btn btn-ghost btn-sm" type="button" onClick={() => dismiss([attentionKey(item)])}>
                   Dismiss
                 </button>
@@ -255,7 +249,9 @@ export function DashboardPage() {
             ))}
             {showPoolWarn ? (
               <p className="banner banner-warn" role="status">
-                {poolWarnText} <Link href="/storage">Storage</Link>{" "}
+                <span>
+                  {poolWarnText} <Link href="/storage">Storage</Link>
+                </span>
                 <button
                   className="btn btn-ghost btn-sm"
                   type="button"
@@ -286,8 +282,8 @@ export function DashboardPage() {
               />
             ))}
           </div>
-        ) : !loaded ? (
-          <p className="muted">Collecting</p>
+        ) : !loaded || servicesLoading ? (
+          <p className="muted">Checking</p>
         ) : (
           <p className="attention-ok">
             <Icon name="success" size={14} />
@@ -295,57 +291,42 @@ export function DashboardPage() {
           </p>
         )}
       </section>
+
+      <div className="summary-grid dash-kpis">
+        <SummaryCard label="CPU" value={cpuNow != null ? formatPercent(cpuNow) : "Collecting"} meta={node?.cpu_cores ? `${node.cpu_cores} cores · ${node.cpu_threads ?? "?"} threads` : "Host CPU"} />
+        <SummaryCard
+          label="Memory"
+          value={memNow != null ? formatBytes(memNow) : node ? formatBytes(node.memory_bytes) : "Not reported"}
+          meta={node?.memory_bytes ? `of ${formatBytes(node.memory_bytes)}${memNow != null ? ` · ${formatPercent(memNow / node.memory_bytes)}` : ""}` : "Host memory"}
+        />
+        <SummaryCard
+          label="Storage free"
+          value={!poolsLoaded ? "Collecting" : pools.length ? formatBytes(usableBytes) : "Not reported"}
+          meta={!poolsLoaded ? "Loading storage" : pools.length ? `${formatBytes(physicalUsedBytes)} used · ${formatBytes(provisionedBytes)} provisioned` : "No pool yet"}
+        />
+        <SummaryCard
+          label="Workloads"
+          value={workloadsLoaded ? `${workloadCounts.running} running` : "Collecting"}
+          meta={workloadsLoaded ? `${workloadCounts.stopped} stopped${workloadCounts.other ? ` · ${workloadCounts.other} other` : ""}` : "Loading workload counts"}
+        />
+        <SummaryCard
+          label="Tasks"
+          value={!tasksLoaded ? "Collecting" : `${tasks.filter((t) => t.state === "running").length} running`}
+          meta={!tasksLoaded ? "Loading tasks" : failedTasks.length ? `${failedTasks.length} failed recently` : "No recent failures"}
+          tone={tasksLoaded && failedTasks.length ? "danger" : undefined}
+        />
+        <SummaryCard label="GPU" value={node ? (node.gpu_present ? `${node.gpu_count} detected` : "None detected") : "—"} meta={`${networks.length} guest network${networks.length === 1 ? "" : "s"}`} />
+      </div>
+
+      {node ? <HostMonitor nodeId={node.id} memoryTotal={node.memory_bytes} /> : null}
+
       {!node && nodesLoaded ? (
         <div className="empty-panel">
           <p className="empty-title">No local node</p>
           <p>The local node has not reported inventory yet.</p>
         </div>
       ) : null}
-      {node ? (
-        <section className="section">
-          <div className="section-head">
-            <h2>Infrastructure</h2>
-            <Link href="/node">Open node</Link>
-          </div>
-          <dl className="definition-list compact">
-            <div>
-              <dt>Name</dt>
-              <dd>
-                <Link href="/node">{node.name}</Link>
-              </dd>
-            </div>
-            <div>
-              <dt>Host OS</dt>
-              <dd>{node.host_os || "Not reported"}</dd>
-            </div>
-            <div>
-              <dt>CPU</dt>
-              <dd>
-                {node.cpu_model || "Not reported"}
-                {node.cpu_cores ? ` (${node.cpu_cores} cores, ${node.cpu_threads ?? "not reported"} threads)` : ""}
-              </dd>
-            </div>
-            <div>
-              <dt>GPU</dt>
-              <dd>{node.gpu_present ? `${node.gpu_count} detected` : "None detected"}</dd>
-            </div>
-            <div>
-              <dt>Storage</dt>
-              <dd>
-                {pools.length ? `${pools.length} pool${pools.length === 1 ? "" : "s"}` : "None"} ·{" "}
-                <Link href="/storage">Open</Link>
-              </dd>
-            </div>
-            <div>
-              <dt>Network</dt>
-              <dd>
-                {networks.length ? `${networks.length} guest network${networks.length === 1 ? "" : "s"}` : "None"} ·{" "}
-                <Link href="/network">Open</Link>
-              </dd>
-            </div>
-          </dl>
-        </section>
-      ) : null}
+
       <div className="split-grid">
         <section className="section">
           <div className="section-head">
@@ -353,9 +334,9 @@ export function DashboardPage() {
             <Link href="/events">All events</Link>
           </div>
           {!eventsLoaded ? (
-            <p>Collecting</p>
+            <p className="muted">Collecting</p>
           ) : events.length === 0 ? (
-            <p>No events yet.</p>
+            <p className="muted">No events yet.</p>
           ) : (
             <ul className="activity-list">
               {events.map((e) => (
@@ -363,7 +344,9 @@ export function DashboardPage() {
                   <button type="button" className="activity-toggle" onClick={() => setOpenEvent(openEvent === e.id ? null : e.id)}>
                     <Icon name="events" size={14} />
                     <span>{eventHeadline(e.type, e.payload)}</span>
-                    <span className="muted">{formatWhen(e.created_at)}</span>
+                    <time className="muted" dateTime={e.created_at}>
+                      {formatWhen(e.created_at)}
+                    </time>
                   </button>
                   {openEvent === e.id ? (
                     <ActivityDetail
@@ -389,9 +372,9 @@ export function DashboardPage() {
             <Link href="/tasks">All tasks</Link>
           </div>
           {!tasksLoaded ? (
-            <p>Collecting</p>
+            <p className="muted">Collecting</p>
           ) : tasks.length === 0 ? (
-            <p>No tasks yet.</p>
+            <p className="muted">No tasks yet.</p>
           ) : (
             <ul className="activity-list">
               {tasks.map((t) => (
@@ -402,7 +385,9 @@ export function DashboardPage() {
                       {taskIntentTitle(t)}
                       {humanTaskMessage(t.message) ? ` ${humanTaskMessage(t.message)}` : ""}
                     </span>
-                    <span className="muted">{formatWhen(t.updated_at)}</span>
+                    <time className="muted" dateTime={t.updated_at}>
+                      {formatWhen(t.updated_at)}
+                    </time>
                   </button>
                   {openTask === t.id ? (
                     <ActivityDetail
@@ -429,36 +414,26 @@ export function DashboardPage() {
   );
 }
 
-function Meter({
-  series,
-  overall,
-}: {
-  series?: import("../api/phase2").MetricSeries;
-  overall?: string;
-}) {
-  if (overall === "stale") {
-    return (
-      <p className="chart-empty" role="status">
-        Stale
-      </p>
-    );
+const toneOf = (status?: string): Tone => {
+  switch (status) {
+    case "available":
+    case "running":
+    case "ok":
+    case "healthy":
+      return "ok";
+    case "warning":
+    case "stale":
+    case "degraded":
+      return "warn";
+    case "failed":
+    case "unavailable":
+    case "error":
+    case "critical":
+      return "bad";
+    default:
+      return "unknown";
   }
-  if (overall === "unavailable") {
-    return (
-      <p className="chart-empty" role="status">
-        Unavailable
-      </p>
-    );
-  }
-  if (!series) {
-    return (
-      <p className="chart-empty" role="status">
-        Collecting data
-      </p>
-    );
-  }
-  return <MetricChart series={series} />;
-}
+};
 
 // Dashboard storage warnings show for a day after they first appear, and
 // Dismiss hides them for good. Both are remembered per browser.

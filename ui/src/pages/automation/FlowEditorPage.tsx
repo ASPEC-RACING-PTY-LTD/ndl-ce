@@ -32,7 +32,6 @@ import { ReportView, type Report } from "../../automation/ReportView";
 import { CatalogueContext, EMPTY_CATALOGUE, eventFields, loadCatalogue, useCatalogue, type Catalogue } from "../../automation/catalogue";
 import { problemsByStep, toDef, toModel, type Definition, type Model } from "../../automation/model";
 import { RunsList, automationErrorAction, formatWhen } from "./AutomationHome";
-import "../../automation/automation.css";
 
 type Tab = "build" | "test" | "settings" | "runs" | "versions" | "webhook" | "json";
 

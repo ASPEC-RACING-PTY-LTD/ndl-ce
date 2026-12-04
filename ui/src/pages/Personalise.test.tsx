@@ -199,14 +199,14 @@ describe("Sidebar", () => {
 });
 
 describe("Dashboard", () => {
-  it("adds a card for each feature that is on", async () => {
+  it("adds a health row for each feature that is on", async () => {
     mockApi({
       ...base({ caddy: true, nginx: false, docker: false }),
       "/api/v1/proxies/caddy": { status: 200, body: { machines: [], instances: [{ machine_id: "host", machine_name: "Host", active: true, sites: [{ domains: ["a"], managed: true }] }] } },
     });
     render(<App />);
-    const features = await screen.findByRole("heading", { name: /^features$/i });
-    const section = features.closest("section")!;
+    const health = await screen.findByRole("heading", { name: /^health$/i });
+    const section = health.closest("section")!;
     expect(await within(section).findByText("1/1 running")).toBeVisible();
     expect(within(section).getByText("Caddy")).toBeVisible();
     expect(within(section).queryByText("Nginx")).toBeNull();

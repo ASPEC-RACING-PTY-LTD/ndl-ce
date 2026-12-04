@@ -1,0 +1,213 @@
+/* Charts and monitoring readouts. */
+@scope (:root) {
+  .tchart {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+    color: var(--chart-1);
+  }
+
+  .tchart-svg {
+    display: block;
+    max-width: 100%;
+    overflow: visible;
+    touch-action: pan-y;
+  }
+
+  .tchart-grid line {
+    stroke: var(--chart-grid);
+    stroke-width: 1;
+    shape-rendering: crispEdges;
+  }
+
+  .tchart-limit line {
+    stroke: var(--line-strong);
+    stroke-dasharray: 4 3;
+    shape-rendering: crispEdges;
+  }
+
+  .tchart-time line {
+    stroke: var(--line);
+    shape-rendering: crispEdges;
+  }
+
+  .tchart text {
+    fill: var(--fg-tertiary);
+    font-family: var(--font);
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tchart-line {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .tchart-area {
+    fill: currentColor;
+    fill-opacity: 0.1;
+    stroke: none;
+  }
+
+  .tchart-hover line {
+    stroke: var(--fg-tertiary);
+    stroke-dasharray: 2 2;
+    shape-rendering: crispEdges;
+  }
+
+  .tchart-hover circle {
+    fill: var(--bg-surface);
+    stroke: currentColor;
+    stroke-width: 1.5;
+  }
+
+  .tchart-tip {
+    position: absolute;
+    top: 4px;
+    z-index: 5;
+    display: grid;
+    gap: 2px;
+    min-width: 8rem;
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow-pop);
+    color: var(--fg-primary);
+    font-size: var(--fs-xs);
+    pointer-events: none;
+    white-space: nowrap;
+  }
+
+  .tchart-tip-time {
+    color: var(--fg-tertiary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tchart-tip-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .tchart-tip-row i {
+    width: 0.5rem;
+    height: 2px;
+  }
+
+  .tchart-tip-row b {
+    margin-left: auto;
+    padding-left: var(--space-3);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    color: var(--fg-secondary);
+    font-size: var(--fs-xs);
+  }
+
+  .chart-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .chart-legend i {
+    width: 0.625rem;
+    height: 2px;
+  }
+
+  .chart-empty {
+    display: grid;
+    place-items: center;
+    min-height: 6rem;
+    margin: 0;
+    border: 1px dashed var(--line);
+    border-radius: var(--radius-sm);
+    color: var(--fg-tertiary);
+    font-size: var(--fs-sm);
+  }
+
+  /* Old fixed-size sparkline, kept where pages still draw it. */
+  .metric-chart {
+    display: block;
+    width: 100%;
+    height: 4.5rem;
+    color: var(--chart-1);
+  }
+
+  /* A monitor panel: title, current reading, chart. */
+  .monitor-grid,
+  .meter-grid,
+  .overview-metrics {
+    display: grid;
+    gap: 1px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--line);
+    overflow: hidden;
+  }
+
+  :is(.monitor-grid, .meter-grid, .overview-metrics) > * {
+    display: grid;
+    align-content: start;
+    gap: var(--space-2);
+    min-width: 0;
+    margin: 0;
+    padding: var(--space-3) var(--space-4) var(--space-3);
+    border: 0;
+    border-radius: 0;
+    background: var(--bg-surface);
+  }
+
+  .monitor-head,
+  .meter-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  :is(.monitor-head, .meter-head, .metric-tile) h2 {
+    color: var(--fg-secondary);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .monitor-value,
+  .meter-value,
+  .metric-value {
+    margin: 0;
+    color: var(--fg-primary);
+    font-size: var(--fs-lg);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .monitor-sub {
+    color: var(--fg-tertiary);
+    font-size: var(--fs-xs);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .range-switch {
+    margin-left: auto;
+  }
+
+  .ddos-spark {
+    color: var(--chart-1);
+  }
+}

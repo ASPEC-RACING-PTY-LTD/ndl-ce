@@ -1,0 +1,37 @@
+/*
+ * Appearance styles. The Standard style ("bubble", the default value) is
+ * the design itself; the others adjust shape and weight, never layout.
+ */
+@scope (:root) {
+  /* Plain: no panel boxes, sections ruled by lines only. */
+  :scope[data-style="plain"] :is(.panel, .card, .sys-card, .gs-widget, .admin-box) {
+    border-width: 1px 0 0;
+    border-radius: 0;
+    background: transparent;
+    padding-inline: 0;
+  }
+
+  /* Boxy: square corners and firmer lines. */
+  :scope[data-style="boxy"] {
+    --radius: 0px;
+    --radius-sm: 0px;
+    --radius-lg: 0px;
+    --radius-xl: 0px;
+    --line: var(--line-strong);
+  }
+
+  /* Compact: denser rows and controls, same as the compact density. */
+  :scope[data-style="compact"] {
+    --control-h: 1.625rem;
+    --control-h-sm: 1.375rem;
+    --row-h: 1.75rem;
+    --space-4: 0.75rem;
+    --space-5: 1.125rem;
+  }
+
+  /* Glass: menus and dialogs float over a soft blur; panels stay solid. */
+  :scope[data-style="glass"] :is(.menu-panel, .dialog-panel, .global-search-drop, .notif-panel, .health-panel) {
+    background: color-mix(in oklch, var(--bg-elevated) 86%, transparent);
+    backdrop-filter: blur(14px) saturate(1.2);
+  }
+}

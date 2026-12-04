@@ -54,7 +54,7 @@ export function StatusBadge({ status, label }: { status?: string; label?: string
   const cls = tone(status);
   const text = label ?? honestStatus(status);
   return (
-    <span className={`status-badge is-${cls}`}>
+    <span className={`status-badge is-${cls}`} data-status={status || undefined}>
       <Icon name={mark(cls)} size={10} />
       <span className="visually-hidden">
         {cls === "ok" ? "OK. " : cls === "warn" ? "Warning. " : cls === "bad" ? "Problem. " : ""}

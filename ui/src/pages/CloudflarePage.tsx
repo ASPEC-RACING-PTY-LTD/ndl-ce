@@ -47,7 +47,6 @@ import { hasGrant } from "../rbac";
 import { useSession } from "../session";
 import { Dialog } from "../ui/Dialog";
 import { useTablePrefs, type TableColumn } from "../ui/tablePrefs";
-import "../cloudflare.css";
 import { nodeLabel } from "../nodeNames";
 
 const ref = (r: CfRoute): CfRouteRef => ({ account_id: r.account_id, tunnel_id: r.tunnel_id, hostname: r.hostname, path: r.path });

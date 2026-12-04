@@ -13,6 +13,7 @@ import {
   listTasks,
 } from "../api/client";
 import { Icon, type IconName } from "../components/Icon";
+import { PageHeader } from "../components/PageHeader";
 import { hasGrant } from "../rbac";
 import { useSession } from "../session";
 
@@ -111,7 +112,8 @@ export function AdminHome() {
   const license = useStat(() => getLicense(), can("settings.license.manage"));
 
   return (
-    <section className="page page-wide admin-dash" aria-label="Administration">
+    <section className="page page-wide admin-dash" aria-labelledby="admin-heading">
+      <PageHeader id="admin-heading" title="Administration" kicker="Live figures for the areas you run." />
       <div className="admin-stats">
         <Tile
           title="Users"
@@ -164,11 +166,13 @@ export function AdminHome() {
           title="Updates"
           icon="restart"
           stat={updates}
-          main={(d) => d.packages.find((p) => p.name === "nodal")?.version || d.packages[0]?.version || "Unknown"}
+          main={(d) => (d.packages.find((p) => p.name === "nodal")?.version || d.packages[0]?.version || "Unknown").split("+")[0]}
           lines={(d) => {
             const available = d.packages.some((p) => p.status === "update_available");
             const ends = d.rollback?.available ? d.rollback.window_ends_at : undefined;
+            const build = (d.packages.find((p) => p.name === "nodal")?.version || d.packages[0]?.version || "").split("+")[1];
             return [
+              ...(build ? [{ label: "Build", value: <span className="version">{build}</span> }] : []),
               { label: "Status", value: available ? "Update available" : d.last_check ? "Up to date" : "Not checked yet", tone: available ? "warn" : "ok" },
               { label: "Last check", value: d.last_check?.finished_at ? new Date(d.last_check.finished_at).toLocaleString(undefined, SHORT_WHEN) : "Never" },
               { label: "Roll back until", value: ends ? new Date(ends).toLocaleString(undefined, SHORT_WHEN) : "Not available" },

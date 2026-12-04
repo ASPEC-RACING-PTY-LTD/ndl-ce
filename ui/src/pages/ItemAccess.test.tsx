@@ -111,7 +111,7 @@ describe("a person whose only access is an item grant", () => {
     render(<App />);
     await screen.findByRole("heading", { name: "AspecRacing" });
     const sidebar = screen.getByRole("navigation", { name: "Appliance" });
-    expect(within(sidebar).getByRole("link", { name: "Instance" })).toBeVisible();
+    expect(within(sidebar).getByRole("link", { name: "Workloads" })).toBeVisible();
     expect(within(sidebar).getByRole("link", { name: "Terminal" })).toBeVisible();
     expect(within(sidebar).queryByRole("link", { name: "Dashboard" })).not.toBeInTheDocument();
     expect(within(sidebar).queryByRole("link", { name: "Files" })).not.toBeInTheDocument();

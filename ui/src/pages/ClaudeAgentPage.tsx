@@ -28,7 +28,6 @@ import { Link } from "../components/Link";
 import { PageHeader } from "../components/PageHeader";
 import { StatusBadge } from "../components/StatusBadge";
 import { listGameFiles } from "../gameservers/api";
-import "../system-pages.css";
 
 const modeLabel: Record<string, string> = {
   default: "Ask before edits and commands",

@@ -1,15 +1,14 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { useInstanceLayout, useNavLayout } from "../appearance/state";
 import { Icon } from "../components/Icon";
 import { Link } from "../components/Link";
-import { PageNav, usePageNavOrder } from "../components/PageNav";
+import { usePageNavOrder } from "../components/PageNav";
 import { hasGrant } from "../rbac";
 import { usePath } from "../router";
 import { useSession } from "../session";
 import { useNavDisclosure } from "./NavDisclosure";
 import { GameServersBarLinks } from "./GameServersBarLinks";
-import { gameServerIdFromPath, isGameServersHomePath } from "./gameServers";
-import { ADMIN_SECTIONS, CREATE_ENTRIES, createScope, INSTANCE_SECTIONS, isAdminPath, isInstancePath, toPageNav, visibleSections, type CreateEntry, type Section } from "./sections";
+import { isGameServersHomePath } from "./gameServers";
+import { CREATE_ENTRIES, createScope, INSTANCE_SECTIONS, visibleSections, type CreateEntry, type Section } from "./sections";
 
 function useSections(sections: Section[]): Section[] {
   const session = useSession();
@@ -117,33 +116,19 @@ export function CreateMenu() {
   );
 }
 
-function AdminBar() {
-  const sections = useSections(ADMIN_SECTIONS);
-  return <PageNav id="admin" label="Administration" items={toPageNav(sections)} className="is-area" />;
-}
-
-function InstanceBar({ path }: { path: string }) {
-  const sections = useSections(INSTANCE_SECTIONS);
-  // On the Game Servers dashboard its filters join this bar instead of a second row.
-  const extra = isGameServersHomePath(path) ? <GameServersBarLinks /> : null;
-  return <PageNav id="instance" label="Instance" items={toPageNav(sections)} extra={extra} actions={<CreateMenu />} className="is-area" />;
-}
-
 /**
- * AreaFrame puts the area's page bar (Administration or Instance) above a
- * page, as the person's layout settings say. The bar is a sibling of the
- * page, so a layout change (or saved settings arriving) never remounts it.
+ * AreaFrame wraps every page. Areas are reached from the sidebar, so the only
+ * bar left is the Game Servers dashboard's views, shown as tabs above it.
  */
 export function AreaFrame({ children }: { children: ReactNode }) {
   const path = usePath();
-  const [nav] = useNavLayout();
-  const [instance] = useInstanceLayout();
-  // A game server's own bar (GameServerFrame) takes the Instance bar's place on its pages.
-  const instanceBar = instance === "instance" && isInstancePath(path) && !gameServerIdFromPath(path);
-  const bar = instanceBar ? <InstanceBar path={path} /> : nav === "modern" && isAdminPath(path) ? <AdminBar /> : null;
   return (
     <>
-      {bar}
+      {isGameServersHomePath(path) ? (
+        <div className="page-nav is-sub area-views">
+          <GameServersBarLinks />
+        </div>
+      ) : null}
       {children}
     </>
   );

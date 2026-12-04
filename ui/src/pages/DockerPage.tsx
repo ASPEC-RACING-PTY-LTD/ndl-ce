@@ -38,7 +38,6 @@ import { usePoll } from "../query";
 import { useTerminalWorkspace } from "../terminal/workspace";
 import type { TermTarget } from "../terminal/types";
 import { menuItems, monitorDown, SiteBadge, UptimeSites } from "./UptimePage";
-import "../docker.css";
 import { nodeLabel } from "../nodeNames";
 
 type Act = "start" | "stop" | "restart" | "pull" | "recreate" | "remove";

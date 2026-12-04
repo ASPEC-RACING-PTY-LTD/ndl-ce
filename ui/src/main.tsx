@@ -1,11 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-import "./styles.css";
-import "./content.css";
-import "./design.css";
-import "./backups.css";
-import "./appearance.css";
+import "./styles/index.css";
 import { startThemeSync } from "./theme";
 import { installTableSorting } from "./ui/autoSort";
 

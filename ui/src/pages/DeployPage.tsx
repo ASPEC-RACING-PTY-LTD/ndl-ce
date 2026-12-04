@@ -31,8 +31,6 @@ import { Dialog } from "../ui/Dialog";
 import { ACTIVE, badgeStatus, DeploymentLog, DeployProgress, deployStatusLabel, formatSeconds, shortCommit } from "../deploy/parts";
 import { NotifySection, WebhookSection } from "../deploy/NotifyAndHook";
 import { ProjectEditor, type EditorSeed } from "../deploy/ProjectEditor";
-import "../deploy/deploy.css";
-import "../docker.css";
 import { menuItems } from "./UptimePage";
 
 type Container = { id: string; name: string };

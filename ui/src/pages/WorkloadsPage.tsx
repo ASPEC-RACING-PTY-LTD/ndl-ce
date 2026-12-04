@@ -16,8 +16,6 @@ import { useQuery } from "../query";
 import { hasGrant } from "../rbac";
 import { useSession } from "../session";
 import { Segmented } from "../ui/Segmented";
-import { CreateMenu } from "../nav/AreaFrames";
-import { useInstanceLayout } from "../appearance/state";
 import { navigate } from "../router";
 import { moveId, orderWorkloads, savedSort, shiftId, type WorkloadSort } from "../workloadOrder";
 
@@ -179,7 +177,6 @@ export function WorkloadsPage({ fixedKind }: { fixedKind?: FixedKind } = {}) {
   }
 
   const t = TITLES[kind];
-  const [layout] = useInstanceLayout();
   const showSelect = (canModify || canDelete) && !editing;
   const leadCol = showSelect || editing;
   const nameSort = sort === "name" ? "name-desc" : "name";
@@ -199,8 +196,6 @@ export function WorkloadsPage({ fixedKind }: { fixedKind?: FixedKind } = {}) {
                   Components
                 </Link>
               ) : null}
-              {/* In the Instance layout "Create +" is in the page bar above. */}
-              {layout === "classic" ? <CreateMenu /> : null}
             </div>
           ) : null
         }

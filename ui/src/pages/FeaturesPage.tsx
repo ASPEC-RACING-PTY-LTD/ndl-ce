@@ -14,7 +14,6 @@ import { featureRuntimeLabel } from "../labels";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { LoadingState } from "../components/EmptyState";
 import { CodeholdDisableDialog } from "../components/CodeholdDisableDialog";
-import "../system-pages.css";
 
 function capabilityHref(id: string): string | undefined {
   const cap = CAPABILITIES.find((item) => item.id === id);

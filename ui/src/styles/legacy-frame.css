@@ -1,0 +1,31 @@
+/*
+ * v1 hid a page's own title under an area bar (".shell-main:has(.page-nav)").
+ * Area bars are gone, but a workload's Terminal and Files pages used to sit
+ * under the Instance bar, so their titles stay hidden there as before.
+ * <main data-area-bar> marks the pages that had that bar.
+ */
+
+.shell-main[data-area-bar] :is(.page[aria-labelledby="term-heading"], .page[aria-labelledby="files-heading"], .page[aria-labelledby="files-ws-heading"]) :is(h1, .page-header:not(.is-section) .page-title) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.shell-main[data-area-bar] :is(.page[aria-labelledby="term-heading"], .page[aria-labelledby="files-heading"], .page[aria-labelledby="files-ws-heading"]) :is(h1 + .page-lede, .page-header .page-lede, .page-header:not(.is-section) .page-kicker, .page-header:not(.is-section) .page-icon) {
+  display: none;
+}
+
+.shell-main[data-area-bar] :is(.page[aria-labelledby="term-heading"], .page[aria-labelledby="files-heading"], .page[aria-labelledby="files-ws-heading"]) .page-header:not(.is-section):not(:has(button, a, select, input)) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.shell-main[data-area-bar] :is(.page[aria-labelledby="term-heading"], .page[aria-labelledby="files-heading"], .page[aria-labelledby="files-ws-heading"]) .page-header:not(.is-section) .page-header-row {
+  justify-content: flex-end;
+}

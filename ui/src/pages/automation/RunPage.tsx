@@ -17,7 +17,6 @@ import { hasGrant } from "../../rbac";
 import { ReportView, type Report } from "../../automation/ReportView";
 import { STATUS_LABELS, statusTone } from "../../automation/catalogue";
 import { automationErrorAction, formatWhen } from "./AutomationHome";
-import "../../automation/automation.css";
 
 type Attempt = { attempt: number; status: string; error?: string; started_at: string; finished_at?: string | null };
 type NodeRun = {

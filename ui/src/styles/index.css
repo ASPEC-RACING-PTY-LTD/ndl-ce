@@ -1,0 +1,41 @@
+/*
+ * No-dal stylesheet entry.
+ *
+ * - v1: the previous stylesheets, unchanged, in the `v1` cascade layer. They
+ *   are the base for anything the current design does not restyle.
+ * - The current design (./ndl/*.css): unlayered, so it wins over v1. Its
+ *   tokens use the v1 names, so v1 rules pick up the current colours.
+ *
+ * Terminal and Files use the current colours, controls and tables, but keep
+ * their v1 layout: layout.css, shell.css and areas.css are wrapped in
+ * `@scope (:root) to (<layout-kept roots>)` so they stop at those pages, and
+ * legacy-frame.css keeps their titles where they were.
+ *
+ * Layout-kept roots:
+ *   .page[aria-labelledby="term-heading"], .page[aria-labelledby="files-heading"],
+ *   .page[aria-labelledby="files-ws-heading"], .files-browser, body > .term-hold
+ */
+
+@layer v1;
+
+@import "../styles.css" layer(v1);
+@import "../content.css" layer(v1);
+@import "../design.css" layer(v1);
+@import "../backups.css" layer(v1);
+@import "../appearance.css" layer(v1);
+@import "../docker.css" layer(v1);
+@import "../cloudflare.css" layer(v1);
+@import "../deploy/deploy.css" layer(v1);
+@import "../automation/automation.css" layer(v1);
+@import "../system-pages.css" layer(v1);
+@import "./legacy-frame.css" layer(v1);
+
+@import "./ndl/tokens.css";
+@import "./ndl/base.css";
+@import "./ndl/controls.css";
+@import "./ndl/data.css";
+@import "./ndl/layout.css";
+@import "./ndl/shell.css";
+@import "./ndl/charts.css";
+@import "./ndl/areas.css";
+@import "./ndl/styles.css";

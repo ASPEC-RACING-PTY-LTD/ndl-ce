@@ -28,7 +28,6 @@ import { SummaryCard } from "../ui/SummaryCard";
 
 import { hasGrant } from "../rbac";
 import { ErrorNotice } from "../components/ErrorNotice";
-import "../system-pages.css";
 
 // While an apply runs the control plane and agent restart, so status reads
 // fail for a few seconds. Poll quickly and ignore those errors.

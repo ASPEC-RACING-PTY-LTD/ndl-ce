@@ -1,0 +1,218 @@
+/*
+ * Design tokens. A theme sets four knobs on <html> (--ndl-hue, --ndl-tint,
+ * --accent-h, --accent-c); everything else derives from them, so every
+ * colour theme, the accent override and the rainbow accent keep working.
+ *
+ * Surfaces step up in small, even lightness increments: chrome (sidebar),
+ * canvas, surface (tables, panels), elevated (menus, dialogs). The neutral
+ * greys carry only a trace of the theme hue: graphite, not navy.
+ */
+@scope (:root) {
+  :scope {
+    --n-c: calc(0.006 * var(--ndl-tint));
+    --n-h: var(--ndl-hue);
+
+    --bg-chrome: oklch(0.163 var(--n-c) var(--n-h));
+    --bg-canvas: oklch(0.183 var(--n-c) var(--n-h));
+    --bg-surface: oklch(0.205 var(--n-c) var(--n-h));
+    --bg-subtle: oklch(0.194 var(--n-c) var(--n-h));
+    --bg-elevated: oklch(0.232 var(--n-c) var(--n-h));
+    --bg-hover: oklch(0.252 var(--n-c) var(--n-h));
+    --bg-active: oklch(0.285 var(--n-c) var(--n-h));
+    --bg-inset: oklch(0.158 var(--n-c) var(--n-h));
+
+    --line: oklch(0.292 calc(var(--n-c) * 1.3) var(--n-h));
+    --line-soft: oklch(0.245 calc(var(--n-c) * 1.2) var(--n-h));
+    --line-strong: oklch(0.37 calc(var(--n-c) * 1.4) var(--n-h));
+
+    --fg-primary: oklch(0.948 calc(var(--n-c) * 0.6) var(--n-h));
+    --fg-secondary: oklch(0.775 calc(var(--n-c) * 1.2) var(--n-h));
+    --fg-tertiary: oklch(0.62 calc(var(--n-c) * 1.4) var(--n-h));
+    --fg-disabled: oklch(0.48 calc(var(--n-c) * 1.4) var(--n-h));
+
+    --accent: oklch(0.81 calc(var(--accent-c) * 0.86) var(--accent-h));
+    --accent-strong: oklch(0.87 calc(var(--accent-c) * 0.86) var(--accent-h));
+    --accent-fg: oklch(0.19 0.045 var(--accent-h));
+    --accent-text: oklch(0.83 calc(var(--accent-c) * 0.8) var(--accent-h));
+    --accent-soft: oklch(0.81 calc(var(--accent-c) * 0.86) var(--accent-h) / 0.12);
+    --accent-line: oklch(0.81 calc(var(--accent-c) * 0.86) var(--accent-h) / 0.42);
+
+    --ok: oklch(0.79 0.15 152);
+    --ok-bg: oklch(0.79 0.15 152 / 0.11);
+    --ok-line: oklch(0.79 0.15 152 / 0.34);
+    --warn: oklch(0.83 0.14 80);
+    --warn-bg: oklch(0.83 0.14 80 / 0.11);
+    --warn-line: oklch(0.83 0.14 80 / 0.36);
+    --danger: oklch(0.7 0.18 24);
+    --danger-bg: oklch(0.7 0.18 24 / 0.12);
+    --danger-line: oklch(0.7 0.18 24 / 0.42);
+    --info: oklch(0.77 0.1 243);
+    --info-bg: oklch(0.77 0.1 243 / 0.11);
+    --info-line: oklch(0.77 0.1 243 / 0.36);
+    --neutral: var(--fg-tertiary);
+    --neutral-bg: oklch(0.6 calc(var(--n-c) * 1.4) var(--n-h) / 0.12);
+
+    --chart-1: var(--accent);
+    --chart-2: oklch(0.76 0.11 243);
+    --chart-3: oklch(0.78 0.13 70);
+    --chart-4: oklch(0.72 0.14 320);
+    --chart-grid: oklch(0.3 calc(var(--n-c) * 1.2) var(--n-h) / 0.7);
+
+    --focus: var(--accent);
+    --focus-ring: 0 0 0 2px var(--bg-canvas), 0 0 0 3.5px oklch(0.81 calc(var(--accent-c) * 0.86) var(--accent-h) / 0.7);
+
+    --font: "Inter", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+
+    --fs-xs: 0.6875rem;
+    --fs-sm: 0.75rem;
+    --fs-base: 0.8125rem;
+    --fs-md: 0.875rem;
+    --fs-lg: 1rem;
+    --fs-xl: 1.125rem;
+    --fs-kpi: 1.375rem;
+
+    --radius: 4px;
+    --radius-sm: 3px;
+    --radius-lg: 6px;
+    --radius-xl: 8px;
+    --radius-pill: 999px;
+    --control-radius: var(--radius);
+
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.5rem;
+    --space-6: 2rem;
+    --gutter: 1.25rem;
+
+    --control-h: 1.75rem;
+    --control-h-sm: 1.5rem;
+    --row-h: 2rem;
+    --header-h: 2.75rem;
+    --sidebar-w: 14.25rem;
+    --sidebar-collapsed: 3.25rem;
+    --content-max: 140rem;
+    --form-max: 46rem;
+
+    --shadow-1: none;
+    --shadow-pop: 0 1px 0 oklch(1 0 0 / 0.03) inset, 0 10px 28px oklch(0 0 0 / 0.42), 0 2px 6px oklch(0 0 0 / 0.3);
+    --surface-shadow: none;
+    --pop-shadow: var(--shadow-pop);
+    --ease: 120ms ease;
+
+    color-scheme: dark;
+  }
+
+  @media (prefers-color-scheme: light) {
+    :scope:not([data-mode="dark"]) {
+      --bg-chrome: oklch(0.955 calc(var(--n-c) * 0.8) var(--n-h));
+      --bg-canvas: oklch(0.982 calc(var(--n-c) * 0.5) var(--n-h));
+      --bg-surface: oklch(1 0 0);
+      --bg-subtle: oklch(0.972 calc(var(--n-c) * 0.6) var(--n-h));
+      --bg-elevated: oklch(1 0 0);
+      --bg-hover: oklch(0.948 calc(var(--n-c) * 0.9) var(--n-h));
+      --bg-active: oklch(0.918 calc(var(--n-c) * 1.1) var(--n-h));
+      --bg-inset: oklch(1 0 0);
+      --line: oklch(0.885 calc(var(--n-c) * 1.2) var(--n-h));
+      --line-soft: oklch(0.925 calc(var(--n-c) * 1.1) var(--n-h));
+      --line-strong: oklch(0.79 calc(var(--n-c) * 1.4) var(--n-h));
+      --fg-primary: oklch(0.21 calc(var(--n-c) * 1.6) var(--n-h));
+      --fg-secondary: oklch(0.42 calc(var(--n-c) * 1.6) var(--n-h));
+      --fg-tertiary: oklch(0.53 calc(var(--n-c) * 1.6) var(--n-h));
+      --fg-disabled: oklch(0.66 calc(var(--n-c) * 1.4) var(--n-h));
+      --accent: oklch(0.5 calc(var(--accent-c) * 0.8) var(--accent-h));
+      --accent-strong: oklch(0.44 calc(var(--accent-c) * 0.8) var(--accent-h));
+      --accent-fg: oklch(0.99 0.01 var(--accent-h));
+      --accent-text: oklch(0.45 calc(var(--accent-c) * 0.8) var(--accent-h));
+      --accent-soft: oklch(0.5 calc(var(--accent-c) * 0.8) var(--accent-h) / 0.1);
+      --accent-line: oklch(0.5 calc(var(--accent-c) * 0.8) var(--accent-h) / 0.4);
+      --ok: oklch(0.5 0.13 150);
+      --ok-bg: oklch(0.5 0.13 150 / 0.09);
+      --ok-line: oklch(0.5 0.13 150 / 0.32);
+      --warn: oklch(0.55 0.13 70);
+      --warn-bg: oklch(0.75 0.14 80 / 0.16);
+      --warn-line: oklch(0.6 0.13 75 / 0.4);
+      --danger: oklch(0.52 0.19 25);
+      --danger-bg: oklch(0.52 0.19 25 / 0.08);
+      --danger-line: oklch(0.52 0.19 25 / 0.36);
+      --info: oklch(0.5 0.12 245);
+      --info-bg: oklch(0.5 0.12 245 / 0.08);
+      --info-line: oklch(0.5 0.12 245 / 0.32);
+      --neutral-bg: oklch(0.53 calc(var(--n-c) * 1.6) var(--n-h) / 0.1);
+      --chart-grid: oklch(0.9 calc(var(--n-c) * 1.2) var(--n-h));
+      --focus-ring: 0 0 0 2px var(--bg-canvas), 0 0 0 3.5px oklch(0.5 calc(var(--accent-c) * 0.8) var(--accent-h) / 0.6);
+      --shadow-pop: 0 10px 28px oklch(0.2 0.02 var(--n-h) / 0.14), 0 2px 6px oklch(0.2 0.02 var(--n-h) / 0.08);
+      color-scheme: light;
+    }
+  }
+
+  :scope[data-mode="light"] {
+    --bg-chrome: oklch(0.955 calc(var(--n-c) * 0.8) var(--n-h));
+    --bg-canvas: oklch(0.982 calc(var(--n-c) * 0.5) var(--n-h));
+    --bg-surface: oklch(1 0 0);
+    --bg-subtle: oklch(0.972 calc(var(--n-c) * 0.6) var(--n-h));
+    --bg-elevated: oklch(1 0 0);
+    --bg-hover: oklch(0.948 calc(var(--n-c) * 0.9) var(--n-h));
+    --bg-active: oklch(0.918 calc(var(--n-c) * 1.1) var(--n-h));
+    --bg-inset: oklch(1 0 0);
+    --line: oklch(0.885 calc(var(--n-c) * 1.2) var(--n-h));
+    --line-soft: oklch(0.925 calc(var(--n-c) * 1.1) var(--n-h));
+    --line-strong: oklch(0.79 calc(var(--n-c) * 1.4) var(--n-h));
+    --fg-primary: oklch(0.21 calc(var(--n-c) * 1.6) var(--n-h));
+    --fg-secondary: oklch(0.42 calc(var(--n-c) * 1.6) var(--n-h));
+    --fg-tertiary: oklch(0.53 calc(var(--n-c) * 1.6) var(--n-h));
+    --fg-disabled: oklch(0.66 calc(var(--n-c) * 1.4) var(--n-h));
+    --accent: oklch(0.5 calc(var(--accent-c) * 0.8) var(--accent-h));
+    --accent-strong: oklch(0.44 calc(var(--accent-c) * 0.8) var(--accent-h));
+    --accent-fg: oklch(0.99 0.01 var(--accent-h));
+    --accent-text: oklch(0.45 calc(var(--accent-c) * 0.8) var(--accent-h));
+    --accent-soft: oklch(0.5 calc(var(--accent-c) * 0.8) var(--accent-h) / 0.1);
+    --accent-line: oklch(0.5 calc(var(--accent-c) * 0.8) var(--accent-h) / 0.4);
+    --ok: oklch(0.5 0.13 150);
+    --ok-bg: oklch(0.5 0.13 150 / 0.09);
+    --ok-line: oklch(0.5 0.13 150 / 0.32);
+    --warn: oklch(0.55 0.13 70);
+    --warn-bg: oklch(0.75 0.14 80 / 0.16);
+    --warn-line: oklch(0.6 0.13 75 / 0.4);
+    --danger: oklch(0.52 0.19 25);
+    --danger-bg: oklch(0.52 0.19 25 / 0.08);
+    --danger-line: oklch(0.52 0.19 25 / 0.36);
+    --info: oklch(0.5 0.12 245);
+    --info-bg: oklch(0.5 0.12 245 / 0.08);
+    --info-line: oklch(0.5 0.12 245 / 0.32);
+    --neutral-bg: oklch(0.53 calc(var(--n-c) * 1.6) var(--n-h) / 0.1);
+    --chart-grid: oklch(0.9 calc(var(--n-c) * 1.2) var(--n-h));
+    --focus-ring: 0 0 0 2px var(--bg-canvas), 0 0 0 3.5px oklch(0.5 calc(var(--accent-c) * 0.8) var(--accent-h) / 0.6);
+    --shadow-pop: 0 10px 28px oklch(0.2 0.02 var(--n-h) / 0.14), 0 2px 6px oklch(0.2 0.02 var(--n-h) / 0.08);
+    color-scheme: light;
+  }
+
+  :scope[data-mode="dark"] {
+    color-scheme: dark;
+  }
+
+  /* Density: how much fits on a screen. */
+  :scope[data-density="compact"] {
+    --control-h: 1.5625rem;
+    --control-h-sm: 1.375rem;
+    --row-h: 1.75rem;
+    --gutter: 1rem;
+  }
+
+  :scope[data-density="spacious"] {
+    --control-h: 2rem;
+    --control-h-sm: 1.75rem;
+    --row-h: 2.375rem;
+    --gutter: 1.5rem;
+  }
+
+  /* A radius picked in Appearance overrides the style's corners. */
+  :scope[style*="--radius-user"] {
+    --radius: min(var(--radius-user), 12px);
+    --radius-sm: calc(min(var(--radius-user), 12px) * 0.75);
+    --radius-lg: calc(min(var(--radius-user), 12px) * 1.4);
+    --radius-xl: calc(min(var(--radius-user), 12px) * 1.8);
+  }
+}

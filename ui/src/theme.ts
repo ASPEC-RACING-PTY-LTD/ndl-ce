@@ -30,11 +30,11 @@ export type ThemePrefs = {
 };
 
 export const STYLES: { id: StyleId; label: string; description: string }[] = [
-  { id: "bubble", label: "Bubble", description: "Soft, rounded and lightly layered. The default." },
-  { id: "plain", label: "Plain", description: "Flat with thin borders and small corners." },
-  { id: "boxy", label: "Modern Boxy", description: "Square corners, strong borders, crisp contrast." },
-  { id: "compact", label: "Compact", description: "Bubble shapes with tighter spacing for dense screens." },
-  { id: "glass", label: "Glass", description: "Frosted panels over a subtle backdrop." },
+  { id: "bubble", label: "Standard", description: "Ruled panels, small corners and clear contrast. The default." },
+  { id: "plain", label: "Plain", description: "No panel boxes: sections are separated by lines only." },
+  { id: "boxy", label: "Square", description: "Square corners and firmer borders." },
+  { id: "compact", label: "Compact", description: "Standard with shorter rows and controls for dense screens." },
+  { id: "glass", label: "Glass", description: "Standard with frosted menus and dialogs." },
 ];
 
 export const DEFAULT_STYLE: StyleId = "bubble";

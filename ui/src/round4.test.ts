@@ -51,11 +51,20 @@ describe("navigation model", () => {
     expect(visibleSections(ADMIN_SECTIONS, superadmin, () => false).find((s) => s.id === "infrastructure")?.children?.map((c) => c.id)).not.toContain("docker");
   });
 
-  it("keeps the modern sidebar short", () => {
-    const labels = modernNav(true).flatMap((g) => g.items.map((i) => i.label));
-    expect(labels).toEqual(["Dashboard", "Instance", "Terminal", "Files", "Administration"]);
-    expect(modernNav(true).map((g) => g.label)).toEqual(["Overview", "Compute", "Management"]);
-    expect(modernNav(false).some((g) => g.label === "Management")).toBe(false);
+  it("lists every area in the modern sidebar, one click away", () => {
+    const inst = visibleSections(INSTANCE_SECTIONS, superadmin, () => true);
+    const admin = visibleSections(ADMIN_SECTIONS, superadmin, () => true);
+    const groups = modernNav(inst, admin);
+    expect(groups.map((g) => g.label)).toEqual(["Overview", "Compute", "Infrastructure", "Operations", "Administration", "Intelligence"]);
+    const labels = groups.flatMap((g) => g.items.map((i) => i.label));
+    expect(labels).toEqual(expect.arrayContaining(["Dashboard", "Workloads", "VMs", "Terminal", "Files", "Storage", "Backups", "Users", "System"]));
+    // System's pages share a tab bar, so the sidebar lists System once.
+    expect(labels).not.toContain("Updates");
+    expect(modernNav(inst, []).some((g) => g.label === "Administration")).toBe(false);
+    // Exactly one entry is marked for a page.
+    for (const path of ["/", "/workloads", "/instance/components", "/storage", "/users", "/settings/updates", "/iam"]) {
+      expect(groups.flatMap((g) => g.items).filter((i) => i.match(path)).length).toBe(1);
+    }
   });
 
   it("puts every way to create an instance in Create + only", () => {

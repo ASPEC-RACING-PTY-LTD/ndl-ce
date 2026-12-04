@@ -1,9 +1,15 @@
 import type { MetricSeries } from "../api/phase2";
 import { formatMetricValue } from "../format";
 import { metricLabel } from "../labels";
+import { TimeChart, toPoints, toRate } from "./TimeChart";
 
 type MetricChartProps = {
   series: MetricSeries;
+  /** Top of the value scale, e.g. a memory limit. Ratios always use 0..100%. */
+  max?: number;
+  height?: number;
+  /** Plot a cumulative counter as a per-second rate. */
+  rate?: boolean;
 };
 
 export function canDrawSeries(series: MetricSeries): boolean {
@@ -17,7 +23,7 @@ export function lastPoint(series?: MetricSeries): number | undefined {
   return series.points[series.points.length - 1]?.value;
 }
 
-export function MetricChart({ series }: MetricChartProps) {
+export function MetricChart({ series, max, height = 140, rate = false }: MetricChartProps) {
   if (!canDrawSeries(series)) {
     const label =
       series.status === "stale"
@@ -32,31 +38,24 @@ export function MetricChart({ series }: MetricChartProps) {
     );
   }
 
-  const values = series.points.map((p) => p.value);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const span = max - min || 1;
-  const w = 320;
-  const h = 72;
-  const coords = series.points.map((p, i) => {
-    const x = (i / (series.points.length - 1)) * (w - 8) + 4;
-    const y = h - 6 - ((p.value - min) / span) * (h - 14);
-    return { x, y };
-  });
-  const d = coords.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
-  const last = coords[coords.length - 1];
-  const area = `${d} L${last.x.toFixed(1)},${h - 2} L4,${h - 2} Z`;
-  const latest = values[values.length - 1];
-  const latestLabel = formatMetricValue(series.name, latest, series.unit);
-  const chartLabel = `${metricLabel(series.name)}, ${latestLabel}`;
+  const ratio = series.unit === "ratio" || series.name.includes("ratio");
+  const raw = toPoints(series.points);
+  const points = rate ? toRate(raw) : raw;
+  const format = (v: number) => (rate ? `${formatMetricValue(series.name, v, series.unit)}/s` : formatMetricValue(series.name, v, series.unit));
+  const latest = series.points[series.points.length - 1].value;
+  const chartLabel = `${metricLabel(series.name)}, ${formatMetricValue(series.name, latest, series.unit)}`;
 
+  const bytes = series.unit === "bytes" || series.name.includes("bytes");
   return (
-    <svg className="metric-chart" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={chartLabel}>
-      <title>{chartLabel}</title>
-      <path d="M4 18h312M4 36h312M4 54h312" stroke="currentColor" strokeOpacity="0.12" strokeWidth="1" />
-      <path d={area} fill="currentColor" fillOpacity="0.12" stroke="none" />
-      <path d={d} fill="none" stroke="currentColor" strokeWidth="1.75" />
-      <circle cx={last.x} cy={last.y} r="2.2" fill="currentColor" />
-    </svg>
+    <TimeChart
+      label={chartLabel}
+      height={height}
+      min={0}
+      max={ratio ? 1 : max}
+      binary={bytes}
+      axisFormat={ratio ? (v) => `${Math.round(v * 100)}%` : undefined}
+      format={format}
+      series={[{ id: series.name, label: metricLabel(series.name), points }]}
+    />
   );
 }

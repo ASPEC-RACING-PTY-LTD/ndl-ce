@@ -111,9 +111,11 @@ describe("navigation for a person without a role", () => {
   });
 
   it("keeps the modern sidebar to the areas they can use", () => {
-    const labels = modernNav(false, modernShow(workloadOnly, allOff)).flatMap((g) => g.items.map((i) => i.label));
-    expect(labels).toEqual(["Instance", "Terminal"]);
-    expect(modernNav(false, modernShow(nothing, allOff)).flatMap((g) => g.items)).toEqual([]);
+    const nav = (u: MeResponse) =>
+      modernNav(visibleSections(INSTANCE_SECTIONS, u, allOff), visibleSections(ADMIN_SECTIONS, u, allOff), modernShow(u));
+    const labels = nav(workloadOnly).flatMap((g) => g.items.map((i) => i.label));
+    expect(labels).toEqual(["Workloads", "VMs", "Terminal"]);
+    expect(nav(nothing).flatMap((g) => g.items)).toEqual([]);
   });
 
   it("opens Infrastructure only at the node or Docker they hold", () => {
@@ -200,13 +202,12 @@ describe("navigation for role holders is unchanged", () => {
       "templates",
       "registries",
     ]);
-    expect(modernNav(true, modernShow(superadmin, allOff)).flatMap((g) => g.items.map((i) => i.label))).toEqual([
-      "Dashboard",
-      "Instance",
-      "Terminal",
-      "Files",
-      "Administration",
-    ]);
+    const adminNav = modernNav(
+      visibleSections(INSTANCE_SECTIONS, superadmin, allOff),
+      visibleSections(ADMIN_SECTIONS, superadmin, allOff),
+      modernShow(superadmin),
+    ).flatMap((g) => g.items.map((i) => i.label));
+    expect(adminNav).toEqual(expect.arrayContaining(["Dashboard", "Administration", "Workloads", "Terminal", "Files", "Node", "Backups", "Users", "System"]));
     const viewerModules = visibleModules(parseDisclosurePrefs(null), {}, viewer.roles, viewer.grants, viewer).map((m) => m.id);
     expect(viewerModules).toEqual(expect.arrayContaining(["dashboard", "workloads", "storage", "network", "docs", "audit"]));
     expect(visiblePaletteActions(["user"], viewer).some((a) => a.id === "storage")).toBe(true);

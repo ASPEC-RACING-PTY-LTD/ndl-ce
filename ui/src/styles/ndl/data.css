@@ -1,0 +1,624 @@
+/*
+ * Data display: tables, status, key/value facts, meters, KPI strips and
+ * empty states. Dense by default; values never wrap mid-token.
+ */
+@scope (:root) {
+  /* Tables ------------------------------------------------------------------ */
+
+  .table-wrap,
+  .data-list,
+  .bk-scroll,
+  .docker-table-wrap,
+  .resource-table {
+    position: relative;
+    width: 100%;
+    max-width: 100%;
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--bg-surface);
+    box-shadow: none;
+  }
+
+  :is(.panel, .card, .dialog-panel, .section-block) .table-wrap {
+    border-radius: var(--radius);
+  }
+
+  table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: var(--fs-base);
+  }
+
+  th {
+    height: 2rem;
+    padding: 0 0.75rem;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg-subtle);
+    color: var(--fg-tertiary);
+    font-size: var(--fs-xs);
+    font-weight: 620;
+    letter-spacing: 0.045em;
+    text-align: left;
+    text-transform: uppercase;
+    white-space: nowrap;
+    vertical-align: middle;
+  }
+
+  td {
+    height: var(--row-h);
+    padding: 0.3rem 0.75rem;
+    border-bottom: 1px solid var(--line-soft);
+    color: var(--fg-primary);
+    vertical-align: middle;
+    background: transparent;
+  }
+
+  :is(.table-wrap, .data-list, .bk-scroll, .resource-table) thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+
+  :is(.table-wrap, .data-list, .bk-scroll, .resource-table) tbody tr:last-child > td {
+    border-bottom: 0;
+  }
+
+  tbody tr {
+    transition: background-color 80ms linear;
+  }
+
+  tbody tr:hover > td {
+    background: color-mix(in oklch, var(--bg-hover) 55%, transparent);
+  }
+
+  tbody tr:is(.is-selected, [aria-selected="true"]) > td {
+    background: var(--accent-soft);
+  }
+
+  tbody tr.is-clickable,
+  tbody tr[data-href] {
+    cursor: pointer;
+  }
+
+  td.num,
+  th.num,
+  td[data-num],
+  .num {
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  td.cell-actions,
+  th.cell-actions,
+  .cell-actions {
+    width: 1%;
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  td .cell-actions,
+  td.cell-actions {
+    gap: 0.25rem;
+  }
+
+  td.cell-check,
+  th.cell-check,
+  .cell-check {
+    width: 2.25rem;
+    padding-right: 0;
+  }
+
+  td a {
+    color: var(--fg-primary);
+    font-weight: 560;
+  }
+
+  td a:hover {
+    color: var(--accent-strong);
+  }
+
+  td :is(code, .mono, .tech) {
+    white-space: nowrap;
+  }
+
+  td :not(pre) > code {
+    border: 0;
+    background: none;
+    padding: 0;
+    color: var(--fg-secondary);
+  }
+
+  .th-sort,
+  th button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    cursor: pointer;
+  }
+
+  .th-sort:hover,
+  th button:hover {
+    color: var(--fg-primary);
+  }
+
+  th[aria-sort="ascending"],
+  th[aria-sort="descending"] {
+    color: var(--fg-primary);
+  }
+
+  /* Status ------------------------------------------------------------------ */
+
+  /*
+   * A status is a small square pip and a word. Colour carries the state,
+   * the pip's shape carries it for people who cannot tell the colours
+   * apart: filled for live, hollow for stopped, ringed for pending.
+   */
+  .status-badge,
+  .gs-status,
+  .feature-state,
+  .approval-status,
+  .iam-status,
+  .job-level {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    height: auto;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    color: var(--fg-secondary);
+    font-size: var(--fs-base);
+    font-weight: 540;
+    line-height: 1.3;
+    white-space: nowrap;
+    box-shadow: none;
+  }
+
+  .status-badge .icon {
+    display: none;
+  }
+
+  .status-badge::before {
+    content: "";
+    flex: none;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 2px;
+    background: var(--pip, var(--fg-tertiary));
+  }
+
+  .status-badge.is-ok {
+    --pip: var(--ok);
+    color: var(--fg-primary);
+  }
+
+  .status-badge.is-warn {
+    --pip: var(--warn);
+    color: var(--warn);
+  }
+
+  .status-badge.is-bad,
+  .status-badge.is-danger,
+  .status-badge.is-error {
+    --pip: var(--danger);
+    color: var(--danger);
+  }
+
+  .status-badge.is-info,
+  .status-badge.is-busy,
+  .status-badge.is-pending,
+  .status-badge.is-running-task {
+    --pip: var(--info);
+    color: var(--fg-primary);
+  }
+
+  .status-badge.is-info::before,
+  .status-badge.is-busy::before,
+  .status-badge.is-pending::before {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--pip);
+    border-radius: 50%;
+  }
+
+  /* Stopped on purpose is a resting state, not a fault. */
+  .status-badge.is-neutral,
+  .status-badge.is-muted,
+  .status-badge.is-stopped,
+  .status-badge:is([data-status="stopped"], [data-status="canceled"], [data-status="cancelled"], [data-status="disabled"]) {
+    --pip: var(--fg-tertiary);
+    color: var(--fg-secondary);
+  }
+
+  .status-badge.is-neutral::before,
+  .status-badge.is-muted::before,
+  .status-badge.is-stopped::before,
+  .status-badge:is([data-status="stopped"], [data-status="canceled"], [data-status="cancelled"], [data-status="disabled"])::before {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--pip);
+    border-radius: 1px;
+  }
+
+  .dot {
+    display: inline-block;
+    flex: none;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 2px;
+    background: var(--fg-tertiary);
+  }
+
+  .dot.is-ok {
+    background: var(--ok);
+  }
+
+  .dot.is-warn {
+    background: var(--warn);
+  }
+
+  .dot.is-bad,
+  .dot.is-danger {
+    background: var(--danger);
+  }
+
+  .dot.is-info {
+    background: var(--info);
+  }
+
+  /* Key / value facts ------------------------------------------------------- */
+
+  dl {
+    margin: 0;
+  }
+
+  dt {
+    color: var(--fg-tertiary);
+    font-size: var(--fs-sm);
+    font-weight: 500;
+  }
+
+  dd {
+    margin: 0;
+    color: var(--fg-primary);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* Facts sit in rows: label left, value right-aligned columns of key data. */
+  .definition-list,
+  .kv-grid,
+  .kv-compact,
+  .facts,
+  .iam-facts,
+  .gs-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr));
+    gap: 0 var(--space-5);
+    border-top: 1px solid var(--line-soft);
+  }
+
+  :is(.definition-list, .kv-grid, .kv-compact, .facts, .iam-facts, .gs-facts) > div {
+    display: grid;
+    grid-template-columns: 9rem minmax(0, 1fr);
+    align-items: baseline;
+    gap: var(--space-3);
+    min-width: 0;
+    padding: 0.4rem 0;
+    border-bottom: 1px solid var(--line-soft);
+  }
+
+  /* Technical values wrap at any character rather than being cut off. */
+  :is(.definition-list, .kv-grid, .kv-compact, .facts, .iam-facts, .gs-facts) > div > dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* Meters ------------------------------------------------------------------ */
+
+  .capacity-bar {
+    display: grid;
+    gap: 0.3rem;
+  }
+
+  .capacity-track,
+  .meter,
+  .meter-track,
+  progress {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 0.375rem;
+    overflow: hidden;
+    border: 0;
+    border-radius: 1px;
+    background: var(--bg-active);
+    appearance: none;
+  }
+
+  progress::-webkit-progress-bar {
+    background: var(--bg-active);
+  }
+
+  progress::-webkit-progress-value,
+  progress::-moz-progress-bar {
+    background: var(--accent);
+  }
+
+  .capacity-fill,
+  .meter-fill {
+    display: block;
+    height: 100%;
+    border-radius: 1px;
+    background: var(--accent);
+  }
+
+  .capacity-fill.is-warn,
+  .meter-fill.is-warn {
+    background: var(--warn);
+  }
+
+  .capacity-fill:is(.is-bad, .is-danger),
+  .meter-fill:is(.is-bad, .is-danger) {
+    background: var(--danger);
+  }
+
+  /* KPI tiles --------------------------------------------------------------- */
+
+  /*
+   * Summary cards join into one strip of cells sharing borders, instead of a
+   * row of separate rounded boxes. Each cell: small label, one value, one
+   * line of context.
+   */
+  .summary-grid,
+  .status-strip,
+  .admin-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    gap: 0;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--bg-surface);
+    overflow: hidden;
+  }
+
+  /* Cells draw their own right and bottom rules; the frame clips the outer
+     ones, so a short last row leaves no ruled gap. */
+  :is(.summary-grid, .status-strip, .admin-stats) > * {
+    box-shadow: 1px 0 0 var(--line), 0 1px 0 var(--line);
+  }
+
+  .summary-card,
+  .status-tile,
+  .dashboard-card,
+  .admin-box,
+  .bk-stat,
+  .compact-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 0;
+    min-height: 0;
+    padding: 0.7rem 0.9rem 0.75rem;
+    border: 0;
+    border-radius: 0;
+    background: var(--bg-surface);
+    color: var(--fg-primary);
+    text-decoration: none;
+  }
+
+  .summary-card .label,
+  .status-tile .label,
+  .bk-stat .label,
+  .kpi-label {
+    color: var(--fg-tertiary);
+    font-size: var(--fs-xs);
+    font-weight: 620;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .summary-card .value,
+  .status-tile .value,
+  .bk-stat .value,
+  .kpi-value {
+    color: var(--fg-primary);
+    font-size: var(--fs-kpi);
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.015em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .summary-card .value .status-badge {
+    font-size: var(--fs-md);
+  }
+
+  .summary-card .meta,
+  .status-tile .meta,
+  .bk-stat .meta,
+  .kpi-meta {
+    color: var(--fg-tertiary);
+    font-size: var(--fs-sm);
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Tone shows as a thin bar on the top edge and a tinted value. */
+  :is(.summary-card, .status-tile, .dashboard-card).is-warn::before,
+  :is(.summary-card, .status-tile, .dashboard-card).is-danger::before,
+  :is(.summary-card, .status-tile, .dashboard-card).is-bad::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 2px;
+    background: var(--warn);
+  }
+
+  :is(.summary-card, .status-tile, .dashboard-card):is(.is-danger, .is-bad)::before {
+    background: var(--danger);
+  }
+
+  :is(.summary-card, .status-tile).is-warn .meta {
+    color: var(--warn);
+  }
+
+  :is(.summary-card, .status-tile):is(.is-danger, .is-bad) .meta {
+    color: var(--danger);
+  }
+
+  a.summary-card,
+  .summary-card.is-action {
+    cursor: pointer;
+  }
+
+  a.summary-card:hover,
+  .summary-card.is-action:hover {
+    background: var(--bg-elevated);
+    text-decoration: none;
+    transform: none;
+  }
+
+  /* Empty and loading ------------------------------------------------------- */
+
+  .empty-panel,
+  .empty-state {
+    display: grid;
+    justify-items: start;
+    gap: 0.35rem;
+    padding: 1.25rem 1rem;
+    border: 1px dashed var(--line);
+    border-radius: var(--radius-lg);
+    background: transparent;
+    color: var(--fg-secondary);
+    box-shadow: none;
+    text-align: left;
+  }
+
+  .empty-panel .empty-icon {
+    color: var(--fg-tertiary);
+  }
+
+  .empty-title {
+    margin: 0;
+    color: var(--fg-primary);
+    font-size: var(--fs-base);
+    font-weight: 600;
+  }
+
+  .empty-panel .lede {
+    margin: 0;
+    color: var(--fg-tertiary);
+    font-size: var(--fs-sm);
+    max-width: 70ch;
+  }
+
+  .loading-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--fg-tertiary);
+    font-size: var(--fs-sm);
+  }
+
+  .loading-dot {
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: 2px;
+    background: var(--info);
+    animation: ndl-blink 1.2s steps(2, jump-none) infinite;
+  }
+
+  .skeleton {
+    border-radius: var(--radius-sm);
+    background: var(--bg-hover);
+    animation: none;
+  }
+
+  @keyframes ndl-blink {
+    50% {
+      opacity: 0.3;
+    }
+  }
+
+  /* Lists -------------------------------------------------------------------- */
+
+  .plain-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .plain-list > li {
+    padding: 0.4rem 0;
+    border-bottom: 1px solid var(--line-soft);
+  }
+
+  .plain-list > li:last-child {
+    border-bottom: 0;
+  }
+
+  .activity-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .activity-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.65rem;
+    min-height: var(--row-h);
+    padding: 0.25rem 0;
+    border-bottom: 1px solid var(--line-soft);
+    font-size: var(--fs-base);
+  }
+
+  .activity-row:last-child {
+    border-bottom: 0;
+  }
+
+  .activity-row time,
+  .activity-row .meta {
+    color: var(--fg-tertiary);
+    font-size: var(--fs-sm);
+    white-space: nowrap;
+  }
+
+  /* Code blocks and logs */
+  .code-block,
+  pre.code,
+  .dp-log,
+  .au-logs,
+  .log-view {
+    margin: 0;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--bg-inset);
+    color: var(--fg-primary);
+    font-family: var(--mono);
+    font-size: var(--fs-sm);
+    line-height: 1.55;
+    overflow: auto;
+  }
+}

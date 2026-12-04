@@ -27,7 +27,6 @@ import { navigate } from "../../router";
 import { useSession } from "../../session";
 import { hasGrant } from "../../rbac";
 import { STATUS_LABELS, statusTone } from "../../automation/catalogue";
-import "../../automation/automation.css";
 
 type Tab = "flows" | "runs" | "connections" | "templates";
 
