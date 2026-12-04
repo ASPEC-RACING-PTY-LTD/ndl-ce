@@ -63,6 +63,8 @@ export type GameServer = {
   ports?: GamePort[];
   capabilities?: string[];
   pinned?: boolean;
+  /** autostart starts the server again after a host reboot if it was running. */
+  autostart?: boolean;
   created_at?: string;
   updated_at?: string;
   install_phase?: string;

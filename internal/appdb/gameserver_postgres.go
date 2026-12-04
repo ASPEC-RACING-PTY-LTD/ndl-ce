@@ -21,14 +21,14 @@ INSERT INTO game_servers (
   id, cluster_id, workload_id, node_id, owner_user_id, name, notes, template_id, template_name,
   game, implementation, family, status, desired_power, image, image_label, startup, env_json, ports_json,
   cpus, memory_bytes, disk_bytes, capabilities, container_id, data_dir, install_phase, install_log,
-  error_human, error_raw, pinned, created_at, updated_at
+  error_human, error_raw, pinned, created_at, updated_at, autostart
 ) VALUES (
-  $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32
+  $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33
 )`,
 		s.ID, s.ClusterID, s.WorkloadID, s.NodeID, s.OwnerUserID, s.Name, s.Notes, s.TemplateID, s.TemplateName,
 		s.Game, s.Implementation, s.Family, s.Status, s.DesiredPower, s.Image, s.ImageLabel, s.Startup, nullStr(s.EnvJSON), nullStr(s.PortsJSON),
 		s.CPUs, s.MemoryBytes, s.DiskBytes, nullStr(s.Capabilities), s.ContainerID, s.DataDir, s.InstallPhase, s.InstallLog,
-		s.ErrorHuman, s.ErrorRaw, s.Pinned, s.CreatedAt, s.UpdatedAt)
+		s.ErrorHuman, s.ErrorRaw, s.Pinned, s.CreatedAt, s.UpdatedAt, s.Autostart)
 	return err
 }
 
@@ -36,7 +36,7 @@ func gameServerSelect() string {
 	return `SELECT id::text, cluster_id::text, workload_id, node_id, owner_user_id, name, notes, template_id, template_name,
  game, implementation, family, status, desired_power, image, image_label, startup, env_json, ports_json,
  cpus, memory_bytes, disk_bytes, capabilities, container_id, data_dir, install_phase, install_log,
- error_human, error_raw, pinned, created_at, updated_at FROM game_servers`
+ error_human, error_raw, pinned, created_at, updated_at, autostart FROM game_servers`
 }
 
 func scanGameServer(row interface{ Scan(dest ...any) error }) (GameServer, error) {
@@ -45,7 +45,7 @@ func scanGameServer(row interface{ Scan(dest ...any) error }) (GameServer, error
 	err := row.Scan(&s.ID, &s.ClusterID, &s.WorkloadID, &s.NodeID, &s.OwnerUserID, &s.Name, &s.Notes, &s.TemplateID, &s.TemplateName,
 		&s.Game, &s.Implementation, &s.Family, &s.Status, &s.DesiredPower, &s.Image, &s.ImageLabel, &s.Startup, &env, &ports,
 		&s.CPUs, &s.MemoryBytes, &s.DiskBytes, &caps, &s.ContainerID, &s.DataDir, &s.InstallPhase, &s.InstallLog,
-		&s.ErrorHuman, &s.ErrorRaw, &s.Pinned, &s.CreatedAt, &s.UpdatedAt)
+		&s.ErrorHuman, &s.ErrorRaw, &s.Pinned, &s.CreatedAt, &s.UpdatedAt, &s.Autostart)
 	s.EnvJSON = []byte(env)
 	s.PortsJSON = []byte(ports)
 	s.Capabilities = []byte(caps)
@@ -86,12 +86,12 @@ func (p *Postgres) UpdateGameServer(ctx context.Context, s GameServer) error {
 UPDATE game_servers SET workload_id=$3, node_id=$4, owner_user_id=$5, name=$6, notes=$7, template_id=$8, template_name=$9,
  game=$10, implementation=$11, family=$12, status=$13, desired_power=$14, image=$15, image_label=$16, startup=$17,
  env_json=$18, ports_json=$19, cpus=$20, memory_bytes=$21, disk_bytes=$22, capabilities=$23, container_id=$24, data_dir=$25,
- install_phase=$26, install_log=$27, error_human=$28, error_raw=$29, pinned=$30, updated_at=$31
+ install_phase=$26, install_log=$27, error_human=$28, error_raw=$29, pinned=$30, updated_at=$31, autostart=$32
 WHERE cluster_id=$1 AND id=$2`,
 		s.ClusterID, s.ID, s.WorkloadID, s.NodeID, s.OwnerUserID, s.Name, s.Notes, s.TemplateID, s.TemplateName,
 		s.Game, s.Implementation, s.Family, s.Status, s.DesiredPower, s.Image, s.ImageLabel, s.Startup,
 		nullStr(s.EnvJSON), nullStr(s.PortsJSON), s.CPUs, s.MemoryBytes, s.DiskBytes, nullStr(s.Capabilities), s.ContainerID, s.DataDir,
-		s.InstallPhase, s.InstallLog, s.ErrorHuman, s.ErrorRaw, s.Pinned, s.UpdatedAt)
+		s.InstallPhase, s.InstallLog, s.ErrorHuman, s.ErrorRaw, s.Pinned, s.UpdatedAt, s.Autostart)
 	if err != nil {
 		return err
 	}

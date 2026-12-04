@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const putGameStartup = vi.fn().mockResolvedValue({});
 const putGameConfig = vi.fn().mockResolvedValue({});
+const patchGameServer = vi.fn((_id: string, body: { autostart?: boolean }) => Promise.resolve({ id: "gs-1", autostart: body.autostart }));
 let syncState: Record<string, unknown> = { supported: true, enabled: false, collection: "3520969473", running: true, checking: false, seq: 0, errors: [], items: [] };
 const putWorkshopSync = vi.fn().mockResolvedValue({ ...syncState, enabled: true });
 const checkWorkshopSync = vi.fn().mockResolvedValue({ ...syncState, enabled: true, pending_request: "panel-1" });
@@ -29,9 +30,11 @@ vi.mock("../gameservers/api", async (orig) => ({
   getWorkshopSync: () => Promise.resolve(syncState),
   putWorkshopSync: (...args: unknown[]) => putWorkshopSync(...args),
   checkWorkshopSync: (...args: unknown[]) => checkWorkshopSync(...args),
+  patchGameServer: (id: string, body: { autostart?: boolean }) => patchGameServer(id, body),
 }));
 
-import { ConfigPane, StartupPane, WorkshopSyncPane } from "./GameServerDetailPage";
+import { AutostartPane, ConfigPane, StartupPane, WorkshopSyncPane } from "./GameServerDetailPage";
+import type { GameServer } from "../gameservers/types";
 
 afterEach(cleanup);
 
@@ -48,6 +51,23 @@ describe("StartupPane", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save startup" }));
     await waitFor(() => expect(putGameStartup).toHaveBeenCalledTimes(1));
     expect(putGameStartup).toHaveBeenCalledWith("gs-1", { env: { SERVER_NAME: "Dev 2" } });
+  });
+});
+
+describe("AutostartPane", () => {
+  it("shows the saved setting and turns it off", async () => {
+    render(<AutostartPane server={{ id: "gs-1", autostart: true } as GameServer} />);
+    const toggle = screen.getByRole("switch", { name: /start this server again after a reboot/i });
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(patchGameServer).toHaveBeenCalledWith("gs-1", { autostart: false }));
+    expect(await screen.findByText("Autostart is off.")).toBeInTheDocument();
+    expect(toggle).not.toBeChecked();
+  });
+
+  it("shows off for a server with autostart off", () => {
+    render(<AutostartPane server={{ id: "gs-2", autostart: false } as GameServer} />);
+    expect(screen.getByRole("switch", { name: /start this server again/i })).not.toBeChecked();
   });
 });
 

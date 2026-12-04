@@ -1,6 +1,7 @@
 import { confirmAction } from "../confirm";
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ApiError } from "../api/client";
+import { Switch } from "../ui/Switch";
 import { ErrorState, LoadingState } from "../components/EmptyState";
 import { FilesBrowser } from "../components/FilesBrowser";
 import { GameConsoleTerminal } from "../components/GameConsoleTerminal";
@@ -25,6 +26,7 @@ import {
   getGameServer,
   getGameStartup,
   getWorkshopSync,
+  patchGameServer,
   putWorkshopSync,
   checkWorkshopSync,
   type GameBackupJob,
@@ -981,6 +983,7 @@ function DiagnosticsPane({ id }: { id: string }) {
 function ConfigurationPane({ server, access }: { server: GameServer; access: GameAccess }) {
   const id = server.id;
   const parts: { key: string; title: string; body: ReactNode }[] = [
+    ...(access.can("gameserver.config") ? [{ key: "autostart", title: "Autostart", body: <AutostartPane server={server} /> }] : []),
     ...(hasCap(server, "config") ? [{ key: "settings", title: "Server settings", body: <ConfigPane id={id} /> }] : []),
     ...(hasCap(server, "startup") ? [{ key: "startup", title: "Startup", body: <StartupPane id={id} /> }] : []),
     ...(hasCap(server, "startup") && server.game === "gmod" ? [{ key: "build", title: "Game build", body: <GameBuildPane id={id} /> }] : []),
@@ -1368,6 +1371,39 @@ function ActivityPane({ id }: { id: string }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+// AutostartPane turns on or off starting the server again after the host
+// reboots or No-dal restarts. Only a server that was running comes back.
+export function AutostartPane({ server }: { server: GameServer }) {
+  const [on, setOn] = useState(server.autostart !== false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => setOn(server.autostart !== false), [server.autostart]);
+  return (
+    <div className="gs-form">
+      <Switch
+        id={`gs-autostart-${server.id}`}
+        label="Start this server again after a reboot"
+        checked={on}
+        disabled={busy}
+        onChange={(e) => {
+          const next = e.target.checked;
+          setBusy(true);
+          setNote(null);
+          void patchGameServer(server.id, { autostart: next })
+            .then((r) => {
+              setOn(r.autostart !== false);
+              setNote(next ? "Autostart is on." : "Autostart is off.");
+            })
+            .catch((err) => setNote(errText(err, "Save failed")))
+            .finally(() => setBusy(false));
+        }}
+      />
+      <p className="meta">If the server was running when the host restarted or No-dal was updated, it starts again by itself. A server you stopped stays stopped.</p>
+      {note ? <p className="meta" role="status">{note}</p> : null}
+    </div>
   );
 }
 

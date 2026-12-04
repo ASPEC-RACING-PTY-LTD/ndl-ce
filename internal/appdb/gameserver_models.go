@@ -36,8 +36,11 @@ type GameServer struct {
 	ErrorHuman     string
 	ErrorRaw       string
 	Pinned         bool
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// Autostart starts the server again when the host or the control plane
+	// comes back, if it was running before.
+	Autostart bool
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 type GameTemplate struct {

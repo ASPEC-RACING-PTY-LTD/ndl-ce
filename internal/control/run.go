@@ -229,6 +229,7 @@ func Run(cfg Config) error {
 	go srv.RunEdge(runCtx)
 	go srv.RunUpdateHousekeeping(runCtx)
 	go srv.RunGameSchedules(runCtx)
+	go srv.RunGameAutostart(runCtx)
 	go srv.RunSearchIndexer(runCtx)
 	go srv.RunWorkshopSync(runCtx)
 	go srv.RunHelix(runCtx)

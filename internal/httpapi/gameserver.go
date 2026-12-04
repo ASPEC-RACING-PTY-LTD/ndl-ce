@@ -294,7 +294,7 @@ func (s *Server) createGameServer(w http.ResponseWriter, r *http.Request) {
 		Image: plan.Image, ImageLabel: plan.ImageLabel,
 		Startup: tmpl.Startup, EnvJSON: mustJSON(plan.env), PortsJSON: mustJSON(plan.Ports),
 		CPUs: plan.cpus, MemoryBytes: plan.mem, DiskBytes: plan.disk, Capabilities: mustJSON(tmpl.Capabilities),
-		DataDir: dir, CreatedAt: s.now(), UpdatedAt: s.now(),
+		DataDir: dir, Autostart: true, CreatedAt: s.now(), UpdatedAt: s.now(),
 	}
 	if err := s.Store.CreateGameServer(r.Context(), row); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -432,8 +432,9 @@ func (s *Server) patchGameServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name  string `json:"name"`
-		Notes string `json:"notes"`
+		Name      string `json:"name"`
+		Notes     string `json:"notes"`
+		Autostart *bool  `json:"autostart"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
 	if req.Name != "" {
@@ -442,8 +443,20 @@ func (s *Server) patchGameServer(w http.ResponseWriter, r *http.Request) {
 	if req.Notes != "" {
 		row.Notes = req.Notes
 	}
-	_ = s.Store.UpdateGameServer(r.Context(), *row)
-	s.noteGame(r, p, row.ID, "updated", "Server details updated", "")
+	summary := "Server details updated"
+	if req.Autostart != nil && *req.Autostart != row.Autostart {
+		row.Autostart = *req.Autostart
+		summary = "Autostart turned off"
+		if row.Autostart {
+			summary = "Autostart turned on"
+		}
+		s.audit(r, p.User.ClusterID, p.User.ID, "gameserver.autostart", "ok", row.ID)
+	}
+	if err := s.Store.UpdateGameServer(r.Context(), *row); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.noteGame(r, p, row.ID, "updated", summary, "")
 	writeJSON(w, http.StatusOK, s.gameJSON(r.Context(), *row, true))
 }
 
@@ -491,9 +504,11 @@ func (s *Server) powerGame(w http.ResponseWriter, r *http.Request, action string
 		row.ErrorRaw = err.Error()
 		row.ErrorHuman = gameserver.HumanError(err.Error())
 		_ = s.Store.UpdateGameServer(r.Context(), *row)
+		s.audit(r, p.User.ClusterID, p.User.ID, "gameserver.power."+action, "error", row.ID)
 		writeErr(w, http.StatusBadGateway, row.ErrorHuman)
 		return
 	}
+	s.audit(r, p.User.ClusterID, p.User.ID, "gameserver.power."+action, "ok", row.ID)
 	if preparing {
 		// The build's files are downloading; the server starts by itself
 		// once they are in place. The row was saved as installing.
@@ -673,7 +688,7 @@ func (s *Server) gameJSON(ctx context.Context, row appdb.GameServer, detail bool
 		"cpus": row.CPUs, "memory_bytes": row.MemoryBytes, "disk_bytes": row.DiskBytes,
 		"ports": ports, "capabilities": caps, "pinned": row.Pinned, "created_at": row.CreatedAt,
 		"updated_at": row.UpdatedAt, "install_phase": row.InstallPhase, "error_human": humanGameError(row),
-		"image_label": row.ImageLabel, "notes": row.Notes,
+		"image_label": row.ImageLabel, "notes": row.Notes, "autostart": row.Autostart,
 	}
 	if detail {
 		out["env"] = gameserver.RedactEnv(env)
