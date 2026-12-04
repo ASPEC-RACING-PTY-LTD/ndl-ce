@@ -4,17 +4,18 @@ import type { EventItem, MetricsResponse, TaskItem } from "../api/phase2";
 import { ActivityDetail, fieldsFromRecord } from "../components/ActivityDetail";
 import { CodeholdPendingBanner } from "../components/CodeholdPendingBanner";
 import { ErrorState } from "../components/EmptyState";
-import { HostMonitor, hostNow, type MonitorRange } from "../components/HostMonitor";
+import { MONITOR_RANGES, hostTiles, type MonitorRange } from "../components/HostMonitor";
 import { Icon } from "../components/Icon";
 import { Link } from "../components/Link";
 import { PageHeader } from "../components/PageHeader";
 import { StatusBadge } from "../components/StatusBadge";
-import { formatBytes, formatPercent, formatRelative, formatWhen } from "../format";
+import { formatBytes, formatRelative, formatWhen } from "../format";
 import { useScopes } from "../health/attention";
 import { TONE_LABEL } from "../health/model";
 import { eventHeadline, humanTaskMessage, taskIntentTitle } from "../humanize";
 import { useQuery } from "../query";
-import { SummaryCard } from "../ui/SummaryCard";
+import { Segmented } from "../ui/Segmented";
+import { KpiTile } from "../ui/KpiTile";
 
 type Activity =
   | { kind: "event"; id: string; when: string; event: EventItem }
@@ -55,7 +56,7 @@ export function DashboardPage() {
     stopped: wlItems.filter((w) => w.status === "stopped").length,
     other: wlItems.filter((w) => w.status !== "running" && w.status !== "stopped").length,
   };
-  const now = hostNow(metrics, node?.memory_bytes);
+  const tiles = hostTiles(metrics, range, node?.memory_bytes, metricsQ.loading);
   const usableBytes = pools.reduce((sum, p) => sum + (p.usable_bytes ?? 0), 0);
   const physicalUsedBytes = pools.reduce((sum, p) => {
     if (p.physical_used_bytes != null) {
@@ -94,63 +95,68 @@ export function DashboardPage() {
       <PageHeader
         id="dashboard-heading"
         title="Dashboard"
+        actions={details ? <Segmented<MonitorRange> ariaLabel="Time range" value={range} onChange={setRange} options={MONITOR_RANGES.map((r) => ({ id: r.id, label: r.label }))} /> : undefined}
         kicker={node ? `${node.name} · ${node.host_os || "host OS not reported"}${node.cpu_model ? ` · ${node.cpu_model}` : ""}` : "Appliance health and capacity"}
       />
       {error ? <ErrorState>{error}</ErrorState> : null}
       <CodeholdPendingBanner />
 
-      <section className="dash-host" aria-label="Host summary">
-        <div className="summary-grid dash-kpis">
-          <SummaryCard
-            label="CPU"
-            value={now.cpu != null ? formatPercent(now.cpu) : metricsQ.loading ? "Collecting" : "Not reported"}
-            meta={node?.cpu_cores ? `${node.cpu_cores} cores · ${node.cpu_threads ?? "?"} threads` : "Host CPU"}
-          />
-          <SummaryCard
-            label="Memory"
-            value={now.mem != null ? formatBytes(now.mem) : node ? formatBytes(node.memory_bytes) : "Not reported"}
-            meta={now.memTotal ? `of ${formatBytes(now.memTotal)}${now.mem != null ? ` · ${formatPercent(now.mem / now.memTotal)}` : ""}` : "Host memory"}
-          />
-          <SummaryCard
-            label="Storage free"
-            value={!poolsLoaded ? "Collecting" : pools.length ? formatBytes(usableBytes) : "Not reported"}
-            meta={!poolsLoaded ? "Loading storage" : pools.length ? `${formatBytes(physicalUsedBytes)} used · ${formatBytes(provisionedBytes)} provisioned` : "No pool yet"}
-          />
-          <SummaryCard
-            label="Workloads"
-            value={workloadsLoaded ? `${workloadCounts.running} running` : "Collecting"}
-            meta={workloadsLoaded ? `${workloadCounts.stopped} stopped${workloadCounts.other ? ` · ${workloadCounts.other} other` : ""}` : "Loading workload counts"}
-          />
-          <SummaryCard
-            label="Tasks"
-            value={!tasksLoaded ? "Collecting" : `${recentTasks.filter((t) => t.state === "running").length} running`}
-            meta={!tasksLoaded ? "Loading tasks" : failedTasks.length ? `${failedTasks.length} failed recently` : "No recent failures"}
-            tone={tasksLoaded && failedTasks.length ? "danger" : undefined}
-          />
-          <SummaryCard label="GPU" value={node ? (node.gpu_present ? `${node.gpu_count} detected` : "None detected") : "—"} meta={`${networks.length} guest network${networks.length === 1 ? "" : "s"}`} />
+      <section className={details ? "dash-host is-open" : "dash-host"} aria-label="Host summary">
+        <div className="dash-host-tools">
+          {node ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm btn-icon dash-host-toggle"
+              aria-expanded={details}
+              aria-label={details ? "Hide host charts" : "Show host charts"}
+              title={details ? "Hide host charts" : "Show host charts"}
+              onClick={toggleDetails}
+            >
+              <Icon name="activity" size={14} />
+              <span className={details ? "dash-host-chev is-open" : "dash-host-chev"}>
+                <Icon name="chevron-down" size={14} />
+              </span>
+            </button>
+          ) : null}
         </div>
-        {node ? (
-          <button type="button" className="dash-host-toggle" aria-expanded={details} aria-controls="dash-host-details" onClick={toggleDetails}>
-            <Icon name="activity" size={14} />
-            <span>{details ? "Hide host activity" : "Show host activity"}</span>
-            <span className="dash-host-hint muted">CPU, memory, network and disk over time</span>
-            <span className={details ? "dash-host-chev is-open" : "dash-host-chev"}>
-              <Icon name="chevron-down" size={14} />
-            </span>
-          </button>
-        ) : null}
-        {node && details ? (
-          <div id="dash-host-details">
-            <HostMonitor
-              metrics={metrics}
-              error={metricsQ.error}
-              range={range}
-              onRange={setRange}
-              memoryTotal={node.memory_bytes}
-              info={{ cores: node.cpu_cores, threads: node.cpu_threads, model: node.cpu_model }}
-            />
-          </div>
-        ) : null}
+        <div className="summary-grid dash-kpis">
+          {tiles.map((t) => (
+            <KpiTile
+              key={t.id}
+              className={"dash-tile is-" + t.id}
+              icon={t.icon}
+              label={t.label}
+              value={t.value}
+              meta={t.id === "cpu" ? (node?.cpu_cores ? `${node.cpu_cores} cores · ${node.cpu_threads ?? "?"} threads` : "Host CPU") : t.meta}
+              spark={details ? undefined : t.spark}
+              sparkMax={t.sparkMax}
+              bar={t.bar}
+            >
+              {details ? (
+                <div className="dash-tile-chart">
+                  {t.chart}
+                  <dl className="monitor-stats">
+                    {t.stats.map(([k, v]) => (
+                      <div key={k}>
+                        <dt>{k}</dt>
+                        <dd>{v}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              ) : null}
+            </KpiTile>
+          ))}
+          <KpiTile
+            icon="database"
+            label="Storage"
+            value={!poolsLoaded ? "Collecting" : pools.length ? `${formatBytes(usableBytes)} free` : "Not reported"}
+            meta={!poolsLoaded ? "Loading storage" : pools.length ? `${formatBytes(physicalUsedBytes)} used · ${formatBytes(provisionedBytes)} provisioned` : "No pool yet"}
+            bar={pools.length && physicalUsedBytes + usableBytes > 0 ? physicalUsedBytes / (physicalUsedBytes + usableBytes) : undefined}
+          />
+          <KpiTile icon="monitor" label="GPU" value={node ? (node.gpu_present ? `${node.gpu_count} detected` : "None detected") : "—"} meta={`${networks.length} guest network${networks.length === 1 ? "" : "s"}`} />
+        </div>
+        {details && metricsQ.error && !metrics ? <p className="banner banner-error">Metrics could not be read: {metricsQ.error}</p> : null}
       </section>
 
       {!node && nodesLoaded ? (
@@ -160,13 +166,20 @@ export function DashboardPage() {
         </div>
       ) : null}
 
-      <section className="section" aria-labelledby="dash-health">
-        <div className="section-head">
-          <h2 id="dash-health">Health</h2>
-          <span className={troubled ? "dash-health-sum is-warn" : "dash-health-sum"}>
-            {troubled ? `${troubled} of ${scopes.length} scopes need attention` : servicesLoading ? "Checking every scope" : `All ${scopes.length} scopes healthy`}
+      <div className="dash-cards">
+      <section className="panel dash-card dash-health" aria-labelledby="dash-health">
+        <header className="card-head">
+          <span className="card-icon" aria-hidden="true">
+            <Icon name="activity" size={16} />
           </span>
-        </div>
+          <div className="card-title">
+            <h2 id="dash-health">System health</h2>
+            <p>Every service and its state</p>
+          </div>
+          <span className={troubled ? "card-badge is-warn" : "card-badge is-ok"}>
+            {troubled ? `${troubled} of ${scopes.length} need attention` : servicesLoading ? "Checking" : "Healthy"}
+          </span>
+        </header>
         <div className="scope-grid">
           {scopes.map((x) => (
             <Link key={x.id} href={x.href} className={`scope-row is-${x.tone}`} title={TONE_LABEL[x.tone]}>
@@ -180,14 +193,75 @@ export function DashboardPage() {
         </div>
       </section>
 
-      <section className="section dash-activity" aria-labelledby="dash-activity">
-        <div className="section-head">
-          <h2 id="dash-activity">Recent activity</h2>
+        <section className="panel dash-card" aria-labelledby="dash-workloads">
+          <header className="card-head">
+            <span className="card-icon" aria-hidden="true">
+              <Icon name="workloads" size={16} />
+            </span>
+            <div className="card-title">
+              <h2 id="dash-workloads">Workloads</h2>
+              <p>Containers, VMs and game servers</p>
+            </div>
+            <Link href="/workloads" className="card-go" aria-label="Open Workloads">
+              <Icon name="expand" size={14} />
+            </Link>
+          </header>
+          <p className="card-figure">
+            {workloadsLoaded ? (
+              <>
+                {workloadCounts.running}
+                <span className="muted"> / {wlItems.length}</span>
+              </>
+            ) : (
+              "Collecting"
+            )}
+          </p>
+          <p className="muted card-sub">Running</p>
+          <span className="kpi-bar-track">
+            <span className="kpi-bar-fill" style={{ width: `${wlItems.length ? (workloadCounts.running / wlItems.length) * 100 : 0}%` }} />
+          </span>
+          {workloadsLoaded ? (
+            <p className="card-chips">
+              <span className="chip-dot is-ok">{workloadCounts.running} running</span>
+              <span className="chip-dot">{workloadCounts.stopped} stopped</span>
+              {workloadCounts.other ? <span className="chip-dot is-warn">{workloadCounts.other} other</span> : null}
+            </p>
+          ) : null}
+        </section>
+        <section className="panel dash-card" aria-labelledby="dash-tasks">
+          <header className="card-head">
+            <span className="card-icon" aria-hidden="true">
+              <Icon name="tasks" size={16} />
+            </span>
+            <div className="card-title">
+              <h2 id="dash-tasks">Tasks</h2>
+              <p>Jobs the appliance is running</p>
+            </div>
+            <Link href="/tasks" className="card-go" aria-label="Open tasks">
+              <Icon name="expand" size={14} />
+            </Link>
+          </header>
+          <p className="card-figure">{!tasksLoaded ? "Collecting" : `${recentTasks.filter((t) => t.state === "running").length} running`}</p>
+          <p className={tasksLoaded && failedTasks.length ? "card-sub is-bad" : "muted card-sub"}>
+            {!tasksLoaded ? "Loading tasks" : failedTasks.length ? `${failedTasks.length} failed recently` : "No recent failures"}
+          </p>
+        </section>
+      </div>
+
+      <section className="panel dash-card dash-activity" aria-labelledby="dash-activity">
+        <header className="card-head">
+          <span className="card-icon" aria-hidden="true">
+            <Icon name="events" size={16} />
+          </span>
+          <div className="card-title">
+            <h2 id="dash-activity">Recent activity</h2>
+            <p>Events and tasks, newest first</p>
+          </div>
           <span className="toolbar-group">
-            <Link href="/events">Events</Link>
+            <Link href="/audit">Audit log</Link>
             <Link href="/tasks">Tasks</Link>
           </span>
-        </div>
+        </header>
         {!eventsLoaded && !tasksLoaded ? (
           <p className="muted">Collecting</p>
         ) : activity.length === 0 ? (

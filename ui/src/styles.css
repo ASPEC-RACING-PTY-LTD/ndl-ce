@@ -1,7 +1,7 @@
 :root {
-  --ndl-hue: 230;
-  --ndl-tint: 1;
-  --accent-h: 132;
+  --ndl-hue: 272;
+  --ndl-tint: 3;
+  --accent-h: 285;
   --accent-c: 0.19;
   --bg-canvas: oklch(0.145 calc(0.016 * var(--ndl-tint)) var(--ndl-hue));
   --bg-surface: oklch(0.185 calc(0.018 * var(--ndl-tint)) var(--ndl-hue));

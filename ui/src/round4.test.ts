@@ -5,6 +5,7 @@ import { FLOW_DISABLED_BY_UPDATE, flowsOffByUpdate } from "./automation/updateDi
 import { autoGrid, freeRect } from "./components/TerminalGrid";
 import { mergeRows } from "./components/shell/GlobalSearch";
 import { modernNav } from "./components/Shell";
+import { adminNav, hasAdminArea, inAdminArea } from "./nav/sidebar";
 import { createHref, num, str, strMap } from "./instanceTemplates";
 import { daysUntil, recentCount } from "./nav/AdminDashboard";
 import { createEntries } from "./nav/AreaFrames";
@@ -55,15 +56,24 @@ describe("navigation model", () => {
     const inst = visibleSections(INSTANCE_SECTIONS, superadmin, () => true);
     const admin = visibleSections(ADMIN_SECTIONS, superadmin, () => true);
     const groups = modernNav(inst, admin);
-    expect(groups.map((g) => g.label)).toEqual(["Overview", "Compute", "Infrastructure", "Operations", "Administration", "Intelligence"]);
+    expect(groups.map((g) => g.label)).toEqual(["Overview", "Compute", "Infrastructure", "Operations", "Intelligence"]);
     const labels = groups.flatMap((g) => g.items.map((i) => i.label));
-    expect(labels).toEqual(expect.arrayContaining(["Dashboard", "Workloads", "VMs", "Terminal", "Files", "Storage", "Backups", "Users", "System"]));
-    // System's pages share a tab bar, so the sidebar lists System once.
-    expect(labels).not.toContain("Updates");
-    expect(modernNav(inst, []).some((g) => g.label === "Administration")).toBe(false);
-    // Exactly one entry is marked for a page.
-    for (const path of ["/", "/workloads", "/instance/components", "/storage", "/users", "/settings/updates", "/api-access", "/network", "/settings/cluster"]) {
+    expect(labels).toEqual(expect.arrayContaining(["Dashboard", "Workloads", "VMs", "Terminal", "Files", "Storage", "Backups"]));
+    expect(labels).not.toContain("Events");
+    expect(hasAdminArea(admin)).toBe(true);
+    expect(hasAdminArea([])).toBe(false);
+    // Administration has its own sidebar, with each System page as an entry.
+    const adminGroups = adminNav(admin);
+    const adminLabels = adminGroups.flatMap((g) => g.items.map((i) => i.label));
+    expect(adminLabels).toEqual(expect.arrayContaining(["Overview", "Users", "Access control", "API access", "Helix", "Add Features", "Updates", "Appearance", "Audit log"]));
+    // Exactly one entry is marked for a page, in whichever sidebar shows it.
+    for (const path of ["/", "/workloads", "/instance/components", "/storage", "/network", "/settings/cluster"]) {
+      expect(inAdminArea(path)).toBe(false);
       expect(groups.flatMap((g) => g.items).filter((i) => i.match(path)).length).toBe(1);
+    }
+    for (const path of ["/admin", "/users", "/settings/updates", "/api-access", "/iam/helix", "/audit"]) {
+      expect(inAdminArea(path)).toBe(true);
+      expect(adminGroups.flatMap((g) => g.items).filter((i) => i.match(path)).length).toBe(1);
     }
   });
 

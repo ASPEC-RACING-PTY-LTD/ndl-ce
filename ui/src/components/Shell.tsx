@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavDisclosure, useVisibleNav } from "../nav/NavDisclosure";
 import { ADMIN_SECTIONS, INSTANCE_SECTIONS, visibleSections } from "../nav/sections";
-import { hadAreaBar, modernNav, type ModernNavShow, type NavGroup } from "../nav/sidebar";
+import { adminNav, hadAreaBar, hasAdminArea, inAdminArea, modernNav, type ModernNavShow, type NavGroup } from "../nav/sidebar";
 import { gameServerIdFromPath } from "../nav/gameServers";
 import { CreateMenu } from "../nav/AreaFrames";
 import { useInstanceLayout, useNavLayout } from "../appearance/state";
@@ -22,9 +22,9 @@ import { NAV_ORDER_KEY, applyNavOrder, moveNavItem, type NavOrder } from "../nav
 import { NotificationBell } from "./shell/NotificationBell";
 import { GlobalSearch } from "./shell/GlobalSearch";
 import { UpdateBanner } from "./shell/UpdateBanner";
-import { HealthStrip } from "./shell/HealthStrip";
 
 const SIDEBAR_KEY = "ndl-sidebar-collapsed";
+const BACK_KEY = "ndl-admin-back";
 const CLOSED_GROUPS_KEY = "ndl-sidebar-closed-groups";
 
 export { modernNav };
@@ -91,7 +91,18 @@ export function Shell({ children }: { children: ReactNode }) {
   const classic = useVisibleNav();
   const instance = visibleSections(INSTANCE_SECTIONS, user, capabilityOn);
   const admin = visibleSections(ADMIN_SECTIONS, user, capabilityOn);
-  const groups: NavGroup[] = applyNavOrder(layout === "classic" ? classic : modernNav(instance, admin, modernShow(user)), navOrder);
+  // Administration has its own sidebar; the main one shows a single entry into it.
+  const adminArea = layout !== "classic" && inAdminArea(path);
+  const showAdminEntry = layout !== "classic" && !adminArea && hasAdminArea(admin);
+  const groups: NavGroup[] = applyNavOrder(layout === "classic" ? classic : adminArea ? adminNav(admin) : modernNav(instance, admin, modernShow(user)), navOrder);
+  const [backHref, setBackHref] = useState<string>(() => storageGet(BACK_KEY) || "/");
+  useEffect(() => {
+    if (!inAdminArea(path)) {
+      const here = path + (typeof window !== "undefined" ? window.location.search : "");
+      setBackHref(here);
+      storageSet(BACK_KEY, here);
+    }
+  }, [path]);
   const [closed, setClosed] = useState<string[]>(loadClosed);
   const current = groups.flatMap((g) => g.items.map((item) => ({ group: g.label, item }))).find((x) => x.item.match(path));
   const areaBar = hadAreaBar(path, layout, instanceLayout, Boolean(gameServerIdFromPath(path)));
@@ -153,7 +164,13 @@ export function Shell({ children }: { children: ReactNode }) {
             <Icon name={collapsed ? "expand" : "collapse"} />
           </button>
         </div>
-        <nav className="sidebar-nav" aria-label="Appliance">
+        <nav className={adminArea ? "sidebar-nav is-admin" : "sidebar-nav"} aria-label={adminArea ? "Administration" : "Appliance"}>
+          {adminArea ? (
+            <Link href={backHref} className="nav-link nav-back" aria-label="Back" title="Back to the appliance">
+              <Icon name="collapse" />
+              <span className="nav-link-label">Back</span>
+            </Link>
+          ) : null}
           {(
             groups.map((group) => {
               const ids = group.items.map((item) => item.id);
@@ -243,6 +260,14 @@ export function Shell({ children }: { children: ReactNode }) {
               );
             })
           )}
+          {showAdminEntry ? (
+            <div className="nav-group nav-admin-entry">
+              <Link href="/admin" className="nav-link" aria-label="Administration" title="Administration">
+                <Icon name="shield" />
+                <span className="nav-link-label">Administration</span>
+              </Link>
+            </div>
+          ) : null}
         </nav>
         <div className="sidebar-footer">
           {user ? <SidebarAccount user={user} collapsed={collapsed} /> : null}
@@ -263,7 +288,6 @@ export function Shell({ children }: { children: ReactNode }) {
           </nav>
           <GlobalSearch />
           <div className="shell-tools">
-            {user ? <HealthStrip /> : null}
             {user ? <CreateMenu /> : null}
             {user ? <NotificationBell /> : null}
           </div>

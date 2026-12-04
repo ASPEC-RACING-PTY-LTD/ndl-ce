@@ -99,11 +99,10 @@ export const ADMIN_SECTIONS: Section[] = [
     label: "Operations",
     href: "/backups",
     icon: "events",
-    description: "Backups, events, alerts, import and export, and automation.",
-    match: (p) => under("/backups", "/events", "/alerts", "/import-export", "/automation")(p),
+    description: "Backups, alerts, import and export, and automation.",
+    match: (p) => under("/backups", "/alerts", "/import-export", "/automation")(p),
     children: [
       { id: "backups", label: "Backups", href: "/backups" },
-      { id: "events", label: "Events", href: "/events" },
       { id: "alerts", label: "Alerts", href: "/alerts" },
       { id: "import-export", label: "Import / Export", href: "/import-export" },
       { id: "automation", label: "Automation", href: "/automation", capability: "automation", match: under("/automation") },

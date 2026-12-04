@@ -29,7 +29,9 @@ import { formatBytes, formatWhen, honestStatus } from "../format";
 import { navigate, usePath } from "../router";
 import { useSession } from "../session";
 import { canOnItem, hasRoleAccess } from "../rbac";
-import { SummaryCard } from "../ui/SummaryCard";
+import { KpiTile } from "../ui/KpiTile";
+import { hostTiles } from "../components/HostMonitor";
+import { useQuery } from "../query";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { NodeName, NodeNicknameButton } from "../components/NodeNickname";
 
@@ -161,6 +163,9 @@ export function nodeElsewhere(path: string): string | null {
 function NodeSummaryView({ id, fallback }: { id: string; fallback: NodeSummary }) {
   const [node, setNode] = useState(fallback);
   const [caps, setCaps] = useState<Capability[]>([]);
+  // Same key as the Dashboard's one-hour read, so both show the same figures.
+  const metricsQ = useQuery(`node-metrics:${id}:60`, () => getNodeMetrics(id, { minutes: 60 }), 15000);
+  const tiles = hostTiles(metricsQ.data ?? null, "60", node.memory_bytes, metricsQ.loading);
 
   useEffect(() => {
     let cancelled = false;
@@ -179,19 +184,30 @@ function NodeSummaryView({ id, fallback }: { id: string; fallback: NodeSummary }
 
   return (
     <div className="stack">
-      <div className="summary-grid">
-        <SummaryCard
-          label="Name"
+      <div className="summary-grid dash-kpis node-kpis">
+        <KpiTile
+          icon="node"
+          label="Host"
           value={
             <>
               <NodeName node={node} /> <NodeNicknameButton node={node} />
             </>
           }
-          meta={node.real_name ? `${node.real_name} · ${node.host_os || "Host OS not reported"}` : node.host_os || "Host OS not reported"}
+          meta={`${node.support_tier ? `${node.support_tier} · ` : ""}${honestStatus(node.status)}`}
         />
-        <SummaryCard label="CPU" value={node.cpu_model || "Not reported"} meta={`${node.cpu_sockets ?? "?"} sockets, ${node.cpu_cores ?? "?"} cores, ${node.cpu_threads ?? "?"} threads`} />
-        <SummaryCard label="Memory" value={formatBytes(node.memory_bytes)} meta={`Observed ${formatWhen(node.observed_at)}`} />
-        <SummaryCard label="Support" value={node.support_tier || "Not reported"} meta={honestStatus(node.status)} />
+        {tiles.map((t) => (
+          <KpiTile
+            key={t.id}
+            icon={t.icon}
+            label={t.label}
+            value={t.value}
+            meta={t.id === "cpu" ? <span title={node.cpu_model || undefined}>{`${node.cpu_cores ?? "?"} cores · ${node.cpu_threads ?? "?"} threads`}</span> : t.meta}
+            spark={t.spark}
+            sparkMax={t.sparkMax}
+            bar={t.bar}
+          />
+        ))}
+        <KpiTile icon="monitor" label="GPU" value={node.gpu_present ? `${node.gpu_count} detected` : "None detected"} meta={node.host_os || "Host OS not reported"} />
       </div>
       <section className="panel node-caps" aria-labelledby="node-caps-heading">
         <h2 id="node-caps-heading">Capabilities</h2>
@@ -649,7 +665,7 @@ function NodeMonitorView({ id }: { id: string }) {
             </label>
           ) : null}
         </div>
-        <Link href="/events">All events</Link>
+        <Link href="/audit">Audit log</Link>
       </div>
       <dl className="kv-compact">
         <dt>Capacity</dt>

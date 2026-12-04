@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
+import type { IconName } from "./Icon";
 import type { MetricSeries, MetricsResponse } from "../api/phase2";
 import { formatBytes, formatPercent, honestStatus } from "../format";
-import { Segmented } from "../ui/Segmented";
 import { TimeChart, toPoints, toRate, type TimePoint } from "./TimeChart";
 
 export const MONITOR_RANGES = [
@@ -52,28 +52,6 @@ function avg(points: TimePoint[]): number | undefined {
   return points.length ? points.reduce((n, p) => n + p.v, 0) / points.length : undefined;
 }
 
-function Panel({ title, now, stats, children }: { title: string; now: string; stats?: [string, string][]; children: ReactNode }) {
-  return (
-    <section className="monitor-panel" aria-label={title}>
-      <div className="monitor-head">
-        <h3>{title}</h3>
-        <p className="monitor-value">{now}</p>
-      </div>
-      {children}
-      {stats && stats.length ? (
-        <dl className="monitor-stats">
-          {stats.map(([k, v]) => (
-            <div key={k}>
-              <dt>{k}</dt>
-              <dd>{v}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
-    </section>
-  );
-}
-
 function Empty({ status }: { status?: string }) {
   return (
     <p className="chart-empty" role="status">
@@ -101,28 +79,26 @@ export function hostNow(m: MetricsResponse | null | undefined, memoryFallback?: 
   return { cpu: last(cpuPts), mem: last(memPts), memTotal };
 }
 
-export type HostInfo = { cores?: number; threads?: number; model?: string };
+export type HostTile = {
+  id: "cpu" | "mem" | "net" | "disk";
+  label: string;
+  value: string;
+  meta: string;
+  chart: ReactNode;
+  stats: [string, string][];
+  icon: IconName;
+  /** spark is the recent trend for the strip; bar a 0..1 meter instead. */
+  spark?: number[];
+  sparkMax?: number;
+  bar?: number;
+};
 
 /**
- * HostMonitor charts the host's CPU, memory, network and disk activity over
- * a chosen window. The caller reads the metrics once, so the figures here
- * match the summary above them.
+ * hostTiles turns one metrics read into the dashboard's four activity tiles:
+ * the figure shown in the strip, and the chart and extra figures that open
+ * under it. Nothing is repeated between the two.
  */
-export function HostMonitor({
-  metrics: m,
-  error,
-  range,
-  onRange,
-  memoryTotal,
-  info,
-}: {
-  metrics: MetricsResponse | null | undefined;
-  error?: string | null;
-  range: MonitorRange;
-  onRange: (r: MonitorRange) => void;
-  memoryTotal?: number;
-  info?: HostInfo;
-}) {
+export function hostTiles(m: MetricsResponse | null | undefined, range: MonitorRange, memoryTotal?: number, loading?: boolean): HostTile[] {
   const overall = m?.status;
   const cpu = find(m, "cpu.busy_ratio");
   const mem = find(m, "memory.used_bytes");
@@ -144,64 +120,71 @@ export function HostMonitor({
   const wlPts = usable(wrLat) ? toPoints(wrLat.points) : [];
   const label = MONITOR_RANGES.find((r) => r.id === range)?.label ?? "";
   const notReady = !m || overall === "stale" || overall === "unavailable";
+  const none = loading && !m ? "Collecting" : m && overall !== "available" ? honestStatus(overall) : "Not reported";
   const fmtPct = (v?: number) => (v == null ? "—" : formatPercent(v));
   const fmtB = (v?: number) => (v == null ? "—" : formatBytes(v));
   const fmtR = (v?: number) => (v == null ? "—" : rate(v));
   const fmtMs = (v?: number) => (v == null ? "—" : ms(v));
-  const memLast = last(memPts);
+  const cpuNow = last(cpuPts);
+  const memNow = last(memPts);
 
-  return (
-    <div className="host-monitor">
-      <div className="monitor-bar">
-        <span className="muted">
-          {m && overall !== "available" ? `${honestStatus(overall)} · ` : ""}
-          Over the last {label}
-        </span>
-        <Segmented<MonitorRange> ariaLabel="Time range" value={range} onChange={onRange} options={MONITOR_RANGES.map((r) => ({ id: r.id, label: r.label }))} />
-      </div>
-      {error && !m ? <p className="banner banner-error">Metrics could not be read: {error}</p> : null}
-      <div className="monitor-grid">
-        <Panel
-          title="CPU"
-          now={fmtPct(last(cpuPts))}
-          stats={[
-            ["Average", fmtPct(avg(cpuPts))],
-            ["Peak", fmtPct(peak(cpuPts))],
-            ["Cores", info?.cores ? `${info.cores} · ${info.threads ?? "?"} threads` : "—"],
-            ...(info?.model ? ([["Model", info.model]] as [string, string][]) : []),
-          ]}
-        >
-          {notReady || cpuPts.length < 2 ? <Empty status={overall} /> : <TimeChart label={`CPU busy over ${label}`} series={[{ id: "cpu", label: "Busy", points: cpuPts }]} format={(v) => formatPercent(v)} axisFormat={(v) => `${Math.round(v * 100)}%`} min={0} max={1} />}
-        </Panel>
-        <Panel
-          title="Memory"
-          now={memLast != null ? `${formatBytes(memLast)}${memTotal ? ` / ${formatBytes(memTotal)}` : ""}` : "—"}
-          stats={[
-            ["In use", memLast != null && memTotal ? formatPercent(memLast / memTotal) : "—"],
-            ["Average", fmtB(avg(memPts))],
-            ["Peak", fmtB(peak(memPts))],
-            ["Free", memLast != null && memTotal ? formatBytes(Math.max(memTotal - memLast, 0)) : "—"],
-          ]}
-        >
-          {notReady || memPts.length < 2 ? (
-            <Empty status={overall} />
-          ) : (
-            <TimeChart label={`Memory used over ${label}`} series={[{ id: "mem", label: "Used", points: memPts, color: "var(--chart-2)" }]} format={(v) => formatBytes(v)} min={0} max={memTotal} binary />
-          )}
-        </Panel>
-        <Panel
-          title="Network"
-          now={rxPts.length ? `↓ ${rate(last(rxPts) ?? 0)}  ↑ ${rate(last(txPts) ?? 0)}` : "—"}
-          stats={[
-            ["Peak in", fmtR(peak(rxPts))],
-            ["Peak out", fmtR(peak(txPts))],
-            ["Received", rxPts.length ? formatBytes(sum(rxPts)) : "—"],
-            ["Sent", txPts.length ? formatBytes(sum(txPts)) : "—"],
-          ]}
-        >
-          {notReady || rxPts.length < 2 ? (
-            <Empty status={overall} />
-          ) : (
+  return [
+    {
+      id: "cpu",
+      label: "CPU",
+      icon: "activity",
+      spark: cpuPts.slice(-60).map((p) => p.v),
+      sparkMax: 0.1,
+      value: cpuNow != null ? formatPercent(cpuNow) : none,
+      meta: "",
+      stats: [
+        ["Average", fmtPct(avg(cpuPts))],
+        ["Peak", fmtPct(peak(cpuPts))],
+      ],
+      chart:
+        notReady || cpuPts.length < 2 ? (
+          <Empty status={overall} />
+        ) : (
+          <TimeChart label={`CPU busy over ${label}`} series={[{ id: "cpu", label: "Busy", points: cpuPts }]} format={(v) => formatPercent(v)} axisFormat={(v) => `${Math.round(v * 100)}%`} min={0} max={1} />
+        ),
+    },
+    {
+      id: "mem",
+      label: "Memory",
+      icon: "columns",
+      bar: memNow != null && memTotal ? memNow / memTotal : undefined,
+      value: memNow != null ? formatBytes(memNow) : memoryTotal ? formatBytes(memoryTotal) : none,
+      meta: memTotal ? `of ${formatBytes(memTotal)}` : "Host memory",
+      stats: [
+        ["Average", fmtB(avg(memPts))],
+        ["Peak", fmtB(peak(memPts))],
+        ["Free", memNow != null && memTotal ? formatBytes(Math.max(memTotal - memNow, 0)) : "—"],
+      ],
+      chart:
+        notReady || memPts.length < 2 ? (
+          <Empty status={overall} />
+        ) : (
+          <TimeChart label={`Memory used over ${label}`} series={[{ id: "mem", label: "Used", points: memPts, color: "var(--chart-2)" }]} format={(v) => formatBytes(v)} min={0} max={memTotal} binary />
+        ),
+    },
+    {
+      id: "net",
+      label: "Network",
+      icon: "network",
+      spark: rxPts.slice(-60).map((p, i) => p.v + (txPts.slice(-60)[i]?.v ?? 0)),
+      value: rxPts.length ? `↓ ${rate(last(rxPts) ?? 0)}` : none,
+      meta: txPts.length ? `↑ ${rate(last(txPts) ?? 0)} sent` : "Received and sent",
+      stats: [
+        ["Peak in", fmtR(peak(rxPts))],
+        ["Peak out", fmtR(peak(txPts))],
+        ["Received", rxPts.length ? formatBytes(sum(rxPts)) : "—"],
+        ["Sent", txPts.length ? formatBytes(sum(txPts)) : "—"],
+      ],
+      chart:
+        notReady || rxPts.length < 2 ? (
+          <Empty status={overall} />
+        ) : (
+          <>
             <TimeChart
               label={`Network throughput over ${label}`}
               area={false}
@@ -213,22 +196,28 @@ export function HostMonitor({
               min={0}
               binary
             />
-          )}
-          {rxPts.length >= 2 ? <Legend items={[["Received", "var(--chart-1)"], ["Sent", "var(--chart-3)"]]} /> : null}
-        </Panel>
-        <Panel
-          title="Disk I/O"
-          now={rdPts.length ? `R ${rate(last(rdPts) ?? 0)}  W ${rate(last(wrPts) ?? 0)}` : "—"}
-          stats={[
-            ["Peak read", fmtR(peak(rdPts))],
-            ["Peak write", fmtR(peak(wrPts))],
-            ["Read latency", fmtMs(last(rlPts))],
-            ["Write latency", fmtMs(last(wlPts))],
-          ]}
-        >
-          {notReady || rdPts.length < 2 ? (
-            <Empty status={overall} />
-          ) : (
+            <Legend items={[["Received", "var(--chart-1)"], ["Sent", "var(--chart-3)"]]} />
+          </>
+        ),
+    },
+    {
+      id: "disk",
+      label: "Disk I/O",
+      icon: "storage",
+      spark: wrPts.slice(-60).map((p, i) => p.v + (rdPts.slice(-60)[i]?.v ?? 0)),
+      value: wrPts.length ? `W ${rate(last(wrPts) ?? 0)}` : none,
+      meta: rdPts.length ? `R ${rate(last(rdPts) ?? 0)} read` : "Read and write",
+      stats: [
+        ["Peak read", fmtR(peak(rdPts))],
+        ["Peak write", fmtR(peak(wrPts))],
+        ["Read latency", fmtMs(last(rlPts))],
+        ["Write latency", fmtMs(last(wlPts))],
+      ],
+      chart:
+        notReady || rdPts.length < 2 ? (
+          <Empty status={overall} />
+        ) : (
+          <>
             <TimeChart
               label={`Disk throughput over ${label}`}
               area={false}
@@ -240,12 +229,11 @@ export function HostMonitor({
               min={0}
               binary
             />
-          )}
-          {rdPts.length >= 2 ? <Legend items={[["Read", "var(--chart-2)"], ["Write", "var(--chart-4)"]]} /> : null}
-        </Panel>
-      </div>
-    </div>
-  );
+            <Legend items={[["Read", "var(--chart-2)"], ["Write", "var(--chart-4)"]]} />
+          </>
+        ),
+    },
+  ];
 }
 
 function Legend({ items }: { items: [string, string][] }) {

@@ -174,13 +174,6 @@ export const NAV_MODULES: NavModule[] = [
     match: (p) => p === "/network/cluster" || p === "/settings/cluster",
     capability: "clustering",
   },
-  {
-    id: "events",
-    href: "/events",
-    label: "Events",
-    group: "Operations",
-    match: (p) => p === "/events",
-  },
   { id: "alerts", href: "/alerts", label: "Alerts", group: "Operations", match: (p) => p === "/alerts" },
   { id: "backups", href: "/backups", label: "Backups", group: "Operations", match: (p) => p === "/backups" },
   {

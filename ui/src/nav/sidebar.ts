@@ -1,5 +1,6 @@
 import type { NavModule } from "./modules";
-import { isAdminPath, isInstancePath, type Section, type SectionChild } from "./sections";
+import { isIAMPath } from "./modules";
+import { isAdminPath, isInstancePath, SYSTEM_PAGES, type Section, type SectionChild } from "./sections";
 
 export type NavGroup = { label: string; items: NavModule[] };
 
@@ -67,23 +68,6 @@ export function modernNav(instance: Section[], admin: Section[], show: ModernNav
   if (ops) {
     groups.push({ label: "Operations", items: flatten(ops, "Operations") });
   }
-  const manage: NavModule[] = [];
-  if (admin.length > 0) {
-    manage.push({ id: "admin", href: "/admin", label: "Overview", group: "Administration", match: (p) => p === "/admin" });
-  }
-  const iam = byId.get("iam");
-  if (iam) {
-    // IAM is only a heading: its pages are listed, not a page of its own.
-    manage.push(...(iam.children ?? []).map((c) => entry(c, "Administration")));
-  }
-  const system = byId.get("system");
-  if (system) {
-    // System's pages share one tab bar on the page itself.
-    manage.push({ ...entry(system, "Administration"), href: system.href, match: system.match ?? underPath(system.href) });
-  }
-  if (manage.length) {
-    groups.push({ label: "Administration", items: manage });
-  }
   const ai = byId.get("intelligence");
   if (ai) {
     groups.push({ label: "Intelligence", items: flatten(ai, "Intelligence") });
@@ -91,12 +75,62 @@ export function modernNav(instance: Section[], admin: Section[], show: ModernNav
   return groups.map((g) => ({ ...g, items: byDefaultOrder(g.label, g.items) }));
 }
 
+/** The admin sections a person can open; if any, the sidebar shows one Administration entry. */
+export function hasAdminArea(admin: Section[]): boolean {
+  return admin.some((s) => s.id === "iam" || s.id === "system");
+}
+
+/** inAdminArea reports whether a page belongs to the Administration area, which has its own sidebar. */
+export function inAdminArea(path: string): boolean {
+  const p = path.split(/[?#]/)[0];
+  return (
+    p === "/admin" ||
+    p.startsWith("/admin/") ||
+    isIAMPath(p) ||
+    p === "/api-access" ||
+    p.startsWith("/api-access/") ||
+    SYSTEM_PAGES.some((c) => (c.match ? c.match(p) : p === c.href || p.startsWith(c.href + "/")))
+  );
+}
+
+const ADMIN_GROUPS: { label: string; ids: string[] }[] = [
+  { label: "Administration", ids: ["admin", "audit"] },
+  { label: "Access", ids: ["users", "access", "api-access", "helix"] },
+  { label: "Platform", ids: ["features", "kubernetes", "updates", "certificates", "license"] },
+  { label: "Interface", ids: ["appearance", "search", "store", "docs"] },
+];
+
+/**
+ * adminNav is the Administration area's own sidebar: the overview, identity
+ * and access, and each System page as its own entry, grouped by what they
+ * look after. `admin` is the admin sections already filtered by visibleSections.
+ */
+export function adminNav(admin: Section[]): NavGroup[] {
+  const byId = new Map(admin.map((s) => [s.id, s]));
+  const pool = new Map<string, NavModule>();
+  if (hasAdminArea(admin)) {
+    pool.set("admin", { id: "admin", href: "/admin", label: "Overview", group: "Administration", match: (p) => p === "/admin" });
+  }
+  for (const c of byId.get("iam")?.children ?? []) {
+    pool.set(c.id, entry(c, ""));
+  }
+  for (const c of byId.get("system")?.children ?? []) {
+    pool.set(c.id, entry(c, ""));
+  }
+  return ADMIN_GROUPS.map((g) => ({
+    label: g.label,
+    items: g.ids.flatMap((id) => {
+      const m = pool.get(id);
+      return m ? [{ ...m, group: g.label }] : [];
+    }),
+  })).filter((g) => g.items.length > 0);
+}
+
 /** The default order of each group's entries; a person's own order (Shell) overrides it. */
 export const DEFAULT_NAV_ORDER: Record<string, string[]> = {
   Compute: ["terminal", "workloads", "files", "game-servers", "vms", "oci", "templates", "components", "registries"],
   Infrastructure: ["node", "storage", "network", "claude-agent", "docker", "codehold", "databases"],
-  Operations: ["backups", "events", "alerts", "import-export", "automation"],
-  Administration: ["admin", "users", "access", "api-access", "helix", "system"],
+  Operations: ["backups", "alerts", "import-export", "automation"],
 };
 
 function byDefaultOrder(group: string, items: NavModule[]): NavModule[] {

@@ -11,7 +11,6 @@ import { firstItemArea, hasRoleAccess } from "./rbac";
 import { useNavDisclosure } from "./nav/NavDisclosure";
 import { ForbiddenPage } from "./pages/ForbiddenPage";
 import { DashboardPage } from "./pages/DashboardPage";
-import { EventsPage } from "./pages/EventsPage";
 import { LoginPage } from "./pages/LoginPage";
 import { MePage } from "./pages/MePage";
 import { NodePage } from "./pages/NodePage";
@@ -220,7 +219,8 @@ function matchPage(path: string) {
     return <AuditPage initialSource="task" />;
   }
   if (path === "/events") {
-    return <EventsPage />;
+    // Events were folded into the Audit log.
+    return <Redirect to="/audit" />;
   }
   if (path === "/alerts") {
     return <AlertsPage />;

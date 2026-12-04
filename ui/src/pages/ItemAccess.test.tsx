@@ -146,6 +146,6 @@ describe("an admin on the same workload page", () => {
     const sidebar = screen.getByRole("navigation", { name: "Appliance" });
     expect(within(sidebar).getByRole("link", { name: "Dashboard" })).toBeVisible();
     expect(within(sidebar).getByRole("link", { name: "Files" })).toBeVisible();
-    expect(within(sidebar).getByRole("link", { name: "Overview" })).toBeVisible();
+    expect(within(sidebar).getByRole("link", { name: "Administration" })).toBeVisible();
   });
 });

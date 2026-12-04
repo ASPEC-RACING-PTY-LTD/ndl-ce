@@ -12,6 +12,7 @@ import {
   listManagedUsers,
   listTasks,
 } from "../api/client";
+import { Link } from "../components/Link";
 import { Icon, type IconName } from "../components/Icon";
 import { PageHeader } from "../components/PageHeader";
 import { hasGrant } from "../rbac";
@@ -62,15 +63,22 @@ export function daysUntil(iso: string | undefined, now = Date.now()): number | n
   return Number.isFinite(at) ? Math.floor((at - now) / DAY) : null;
 }
 
-function Tile<T>({ title, icon, stat, main, lines }: { title: string; icon: IconName; stat: Load<T>; main: (d: T) => ReactNode; lines?: (d: T) => StatLine[] }) {
+function Tile<T>({ title, icon, stat, main, lines, href }: { title: string; icon: IconName; stat: Load<T>; main: (d: T) => ReactNode; lines?: (d: T) => StatLine[]; href?: string }) {
   if (stat.state === "hidden") {
     return null;
   }
   return (
     <section className="panel admin-stat" aria-label={title}>
       <header className="admin-stat-head">
-        <Icon name={icon} size={16} />
-        <span>{title}</span>
+        <span className="card-icon" aria-hidden="true">
+          <Icon name={icon} size={16} />
+        </span>
+        <span className="admin-stat-title">{title}</span>
+        {href ? (
+          <Link href={href} className="btn btn-secondary btn-sm admin-stat-go">
+            Manage
+          </Link>
+        ) : null}
       </header>
       {stat.state === "loading" ? (
         <p className="admin-stat-main muted">…</p>
@@ -117,6 +125,7 @@ export function AdminHome() {
       <div className="admin-stats">
         <Tile
           title="Users"
+          href="/users"
           icon="users"
           stat={users}
           main={(d) => d.total ?? d.items.length}
@@ -133,6 +142,7 @@ export function AdminHome() {
         />
         <Tile
           title="Approvals"
+          href="/users"
           icon="shield"
           stat={approvals}
           main={(d) => d.pending ?? d.items.length}
@@ -140,6 +150,7 @@ export function AdminHome() {
         />
         <Tile
           title="API tokens"
+          href="/api-access"
           icon="key"
           stat={tokens}
           main={(d) => d.items.filter((t) => !t.revoked_at && !t.expired && !t.disabled).length}
@@ -150,6 +161,7 @@ export function AdminHome() {
         />
         <Tile
           title="Tasks"
+          href="/tasks"
           icon="tasks"
           stat={tasks}
           main={(d) => d.filter((t) => t.state === "running" || t.state === "queued").length}
@@ -164,6 +176,7 @@ export function AdminHome() {
         />
         <Tile
           title="Updates"
+          href="/settings/updates"
           icon="restart"
           stat={updates}
           main={(d) => (d.packages.find((p) => p.name === "nodal")?.version || d.packages[0]?.version || "Unknown").split("+")[0]}
@@ -181,6 +194,7 @@ export function AdminHome() {
         />
         <Tile
           title="Features"
+          href="/settings/features"
           icon="settings"
           stat={features}
           main={(d) => `${d.items.filter((f) => f.enabled).length} on`}
@@ -191,6 +205,7 @@ export function AdminHome() {
         />
         <Tile
           title="Backups"
+          href="/backups"
           icon="backups"
           stat={backups}
           main={(d) => recentCount(d.items.map((r) => r.started_at))}
@@ -210,6 +225,7 @@ export function AdminHome() {
         />
         <Tile
           title="Alerts"
+          href="/alerts"
           icon="bell"
           stat={alerts}
           main={(d) => `${d.items.filter((a) => a.enabled).length} on`}
@@ -220,6 +236,7 @@ export function AdminHome() {
         />
         <Tile
           title="Audit log"
+          href="/audit"
           icon="activity"
           stat={audit}
           main={(d) => recentCount(d.items.map((e) => e.created_at))}
@@ -234,6 +251,7 @@ export function AdminHome() {
         />
         <Tile
           title="Certificate"
+          href="/settings/certificates"
           icon="lock"
           stat={certs}
           main={(d) => {
@@ -247,6 +265,7 @@ export function AdminHome() {
         />
         <Tile
           title="License"
+          href="/settings/license"
           icon="key"
           stat={license}
           main={(d) => d.status[0].toUpperCase() + d.status.slice(1)}

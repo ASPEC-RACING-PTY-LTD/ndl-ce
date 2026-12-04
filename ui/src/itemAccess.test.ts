@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { modernNav, modernShow } from "./components/Shell";
+import { adminNav as sidebarAdminNav } from "./nav/sidebar";
 import type { MeResponse } from "./generated/openapi";
 import { parseDisclosurePrefs, visibleModules } from "./nav/disclosure";
 import { buildWorkloadNav, ITEM_WORKLOAD_PAGES } from "./nav/workloadNav";
@@ -207,7 +208,10 @@ describe("navigation for role holders is unchanged", () => {
       visibleSections(ADMIN_SECTIONS, superadmin, allOff),
       modernShow(superadmin),
     ).flatMap((g) => g.items.map((i) => i.label));
-    expect(adminNav).toEqual(expect.arrayContaining(["Dashboard", "Overview", "API access", "Workloads", "Terminal", "Files", "Node", "Backups", "Users", "System"]));
+    expect(adminNav).toEqual(expect.arrayContaining(["Dashboard", "Workloads", "Terminal", "Files", "Node", "Backups"]));
+    // Administration has its own sidebar; the main one only links to it.
+    const adminArea = sidebarAdminNav(visibleSections(ADMIN_SECTIONS, superadmin, allOff)).flatMap((g) => g.items.map((i) => i.label));
+    expect(adminArea).toEqual(expect.arrayContaining(["Overview", "Users", "Access control", "API access", "Helix", "Updates", "Audit log"]));
     const viewerModules = visibleModules(parseDisclosurePrefs(null), {}, viewer.roles, viewer.grants, viewer).map((m) => m.id);
     expect(viewerModules).toEqual(expect.arrayContaining(["dashboard", "workloads", "storage", "network", "docs", "audit"]));
     expect(visiblePaletteActions(["user"], viewer).some((a) => a.id === "storage")).toBe(true);

@@ -380,9 +380,23 @@ export function navIcon(label: string): IconName {
     case "Roles & Permissions":
       return "settings";
     case "Updates":
-      return "settings";
+      return "restart";
     case "License":
-      return "settings";
+      return "key";
+    case "Audit log":
+      return "events";
+    case "Appearance":
+      return "palette";
+    case "Search":
+      return "search";
+    case "Certificates":
+      return "lock";
+    case "Store":
+      return "cloud";
+    case "Kubernetes":
+      return "network";
+    case "Docs":
+      return "files";
     case "Security":
       return "lock";
     case "Audit Log":

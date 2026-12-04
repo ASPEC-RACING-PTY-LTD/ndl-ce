@@ -204,7 +204,7 @@ describe("Dashboard", () => {
       "/api/v1/proxies/caddy": { status: 200, body: { machines: [], instances: [{ machine_id: "host", machine_name: "Host", active: true, sites: [{ domains: ["a"], managed: true }] }] } },
     });
     render(<App />);
-    const health = await screen.findByRole("heading", { name: /^health$/i });
+    const health = await screen.findByRole("heading", { name: /^system health$/i });
     const section = health.closest("section")!;
     expect(await within(section).findByText("1/1 running")).toBeVisible();
     expect(within(section).getByText("Caddy")).toBeVisible();

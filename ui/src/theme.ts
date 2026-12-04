@@ -77,7 +77,8 @@ export type ThemePreset = {
 export const THEME_KEY = "theme";
 
 export const THEMES: ThemePreset[] = [
-  { id: "nodal", label: "No-dal", description: "Slate with the No-dal green.", hue: 230, tint: 1, accentHue: 132, accentChroma: 0.19 },
+  { id: "nodal", label: "No-dal", description: "Deep indigo with a violet accent.", hue: 272, tint: 3, accentHue: 285, accentChroma: 0.19 },
+  { id: "lime", label: "Lime", description: "Slate with the classic No-dal green.", hue: 230, tint: 1, accentHue: 132, accentChroma: 0.19 },
   { id: "midnight", label: "Midnight", description: "Deep blue with a bright blue accent.", hue: 262, tint: 1.7, accentHue: 255, accentChroma: 0.15 },
   { id: "graphite", label: "Graphite", description: "Pure greys with an amber accent.", hue: 230, tint: 0, accentHue: 75, accentChroma: 0.15 },
   { id: "forest", label: "Forest", description: "Green-tinted greys with a leafy accent.", hue: 160, tint: 1.3, accentHue: 152, accentChroma: 0.16 },
