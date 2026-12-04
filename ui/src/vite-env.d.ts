@@ -15,3 +15,6 @@ declare module "node:url" {
 
 /** Build ID of this web UI, stamped by vite.config.ts. */
 declare const __NDL_BUILD__: string;
+
+// The Inter webfont package ships only CSS and font files.
+declare module "@fontsource-variable/inter";

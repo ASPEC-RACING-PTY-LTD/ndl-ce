@@ -61,7 +61,7 @@
     --focus: var(--accent);
     --focus-ring: 0 0 0 2px var(--bg-canvas), 0 0 0 3.5px oklch(0.81 calc(var(--accent-c) * 0.86) var(--accent-h) / 0.7);
 
-    --font: "Inter", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font: "Inter Variable", "Inter", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
     --mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
 
     --fs-xs: 0.6875rem;
