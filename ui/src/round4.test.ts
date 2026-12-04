@@ -47,7 +47,7 @@ describe("navigation model", () => {
     expect(system?.children?.map((c) => c.id)).toEqual(expect.arrayContaining(["features", "updates", "appearance", "search", "certificates", "license", "store", "docs", "audit"]));
     expect(all).not.toEqual(expect.arrayContaining(["features", "updates", "appearance", "search", "security", "catalog"]));
     const iam = visibleSections(ADMIN_SECTIONS, superadmin, () => true).find((s) => s.id === "iam");
-    expect(iam?.children?.map((c) => c.id)).toEqual(["users", "access", "helix"]);
+    expect(iam?.children?.map((c) => c.id)).toEqual(["users", "access", "api-access", "helix"]);
     expect(visibleSections(ADMIN_SECTIONS, superadmin, () => false).find((s) => s.id === "infrastructure")?.children?.map((c) => c.id)).not.toContain("docker");
   });
 
@@ -62,7 +62,7 @@ describe("navigation model", () => {
     expect(labels).not.toContain("Updates");
     expect(modernNav(inst, []).some((g) => g.label === "Administration")).toBe(false);
     // Exactly one entry is marked for a page.
-    for (const path of ["/", "/workloads", "/instance/components", "/storage", "/users", "/settings/updates", "/iam"]) {
+    for (const path of ["/", "/workloads", "/instance/components", "/storage", "/users", "/settings/updates", "/api-access", "/network", "/settings/cluster"]) {
       expect(groups.flatMap((g) => g.items).filter((i) => i.match(path)).length).toBe(1);
     }
   });

@@ -237,7 +237,7 @@ export function EdgePage({ embedded = false }: { embedded?: boolean } = {}) {
       </div>
       {data.forwards.length === 0 ? (
         <EmptyState title="Nothing is published through an edge">
-          Add a VPS from <Link href="/network/cluster">Cluster</Link>, then publish a game server, a workload or a host service on it.
+          Add a VPS from <Link href="/node#cluster">Cluster</Link>, then publish a game server, a workload or a host service on it.
         </EmptyState>
       ) : (
         <div className="table-wrap">
@@ -349,7 +349,7 @@ export function EdgePage({ embedded = false }: { embedded?: boolean } = {}) {
 
       <p className="meta ddos-footnote">
         Allow the forwarded ports and the tunnel's UDP port in to the edge, also in its provider's firewall. Point the service's DNS at the edge with a DNS only record. Edge public addresses are set on{" "}
-        <Link href="/network/cluster">Cluster</Link>.
+        <Link href="/node#cluster">Cluster</Link>.
       </p>
       <ForwardDialog
         state={editing}

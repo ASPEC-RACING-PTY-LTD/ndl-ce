@@ -72,7 +72,7 @@ describe("Dashboard activity details", () => {
     });
     window.history.replaceState({}, "", "/");
     render(<App />);
-    expect(await screen.findByRole("heading", { name: /recent events/i })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: /recent activity/i })).toBeVisible();
     fireEvent.click(await screen.findByRole("button", { name: /migration failed/i }));
     expect((await screen.findAllByText(/evt-9/)).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/job-2/).length).toBeGreaterThan(0);

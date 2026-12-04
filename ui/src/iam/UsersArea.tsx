@@ -4,6 +4,7 @@ import { useSession } from "../session";
 import { UsersPage } from "../pages/UsersPage";
 import { ApprovalsPage } from "./ApprovalsPage";
 import { ItemAccessPanel } from "./ItemAccessPanel";
+import { TrustedProxiesPanel } from "../components/TrustedProxiesPanel";
 
 /** UsersArea is IAM > Users: the user list, then direct permissions, then approval requests. */
 export function UsersArea({ focus }: { focus?: "approvals" }) {
@@ -12,6 +13,7 @@ export function UsersArea({ focus }: { focus?: "approvals" }) {
   const canUsers = hasGrant(user, "users.read");
   const canApprovals = hasGrant(user, "approvals.view");
   const canItemAccess = hasGrant(user, "permissions.assign");
+  const canSecurity = hasGrant(user, "settings.security.manage");
   const superAdmin = Boolean(user?.roles?.includes("superadmin"));
 
   useEffect(() => {
@@ -25,16 +27,25 @@ export function UsersArea({ focus }: { focus?: "approvals" }) {
   return (
     <div className="users-area">
       {canUsers ? <UsersPage /> : null}
-      {canItemAccess ? (
-        <div className="users-area-section">
-          <ItemAccessPanel superAdmin={superAdmin} />
+      <div className="users-area-grid">
+        {canSecurity ? (
+          <div className="users-area-cell">
+            <TrustedProxiesPanel />
+          </div>
+        ) : null}
+        <div className="users-area-cell users-area-stack">
+          {canItemAccess ? (
+            <div className="users-area-section">
+              <ItemAccessPanel superAdmin={superAdmin} />
+            </div>
+          ) : null}
+          {canApprovals ? (
+            <div id="approvals" className="users-area-approvals">
+              <ApprovalsPage />
+            </div>
+          ) : null}
         </div>
-      ) : null}
-      {canApprovals ? (
-        <div id="approvals" className="users-area-approvals">
-          <ApprovalsPage />
-        </div>
-      ) : null}
+      </div>
     </div>
   );
 }

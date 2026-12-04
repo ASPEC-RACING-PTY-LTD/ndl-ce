@@ -10,6 +10,7 @@ import { Icon } from "../Icon";
 import { Link } from "../Link";
 import { StatusBadge } from "../StatusBadge";
 import { ApprovalButtons, isApprovalAsk } from "./ApprovalButtons";
+import { useAttention } from "../../health/attention";
 
 /** The badge text for an unread count: 1 to 99, then 99+. */
 export function badgeText(n: number): string {
@@ -51,7 +52,9 @@ export function NotificationBell() {
   const unread = useQuery("notifications-unread", () => getUnreadNotifications(), 15000);
   const tasks = useQuery("tasks", () => listTasks(), 5000);
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<"notifications" | "tasks">("notifications");
+  const attention = useAttention();
+  const notices = attention.items;
+  const [tab, setTab] = useState<"attention" | "notifications" | "tasks">("notifications");
   const [items, setItems] = useState<AppNotification[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -63,7 +66,9 @@ export function NotificationBell() {
   const running = taskList.filter((t) => isActive(t.state));
   const failed = taskList.find((t) => isRecentFailure(t));
   const label =
-    (count > 0 ? `${count} unread notifications` : "Notifications") + (running.length > 0 ? `, ${running.length} tasks running` : "");
+    (count > 0 ? `${count} unread notifications` : "Notifications") +
+    (notices.length > 0 ? `, ${notices.length} need attention` : "") +
+    (running.length > 0 ? `, ${running.length} tasks running` : "");
 
   // New notifications become toasts. The first count read only sets the
   // starting point, so signing in does not replay old ones.
@@ -171,18 +176,30 @@ export function NotificationBell() {
         aria-haspopup={display.panel ? "dialog" : undefined}
         aria-label={label}
         title={label}
-        onClick={() => (display.panel ? setOpen((v) => !v) : navigate("/notifications"))}
+        onClick={() => {
+          if (!display.panel) {
+            navigate("/notifications");
+            return;
+          }
+          if (!open) {
+            setTab(notices.length > 0 ? "attention" : "notifications");
+          }
+          setOpen((v) => !v);
+        }}
       >
         <Icon name="bell" size={15} />
-        {count > 0 ? (
-          <span className="bell-badge" aria-hidden="true">
-            {badgeText(count)}
+        {count + notices.length > 0 ? (
+          <span className={"bell-badge" + (notices.some((n) => n.tone === "bad") ? " is-bad" : notices.length ? " is-warn" : "")} aria-hidden="true">
+            {badgeText(count + notices.length)}
           </span>
         ) : null}
       </button>
       {open ? (
         <div className="notif-panel" role="dialog" aria-label="Notifications and tasks">
           <div className="notif-tabs" role="tablist">
+            <button type="button" role="tab" aria-selected={tab === "attention"} className="chip" onClick={() => setTab("attention")}>
+              Attention{notices.length > 0 ? ` (${notices.length})` : ""}
+            </button>
             <button type="button" role="tab" aria-selected={tab === "notifications"} className="chip" onClick={() => setTab("notifications")}>
               Notifications{count > 0 ? ` (${badgeText(count)})` : ""}
             </button>
@@ -195,9 +212,40 @@ export function NotificationBell() {
                 Mark all read
               </button>
             ) : null}
+            {tab === "attention" ? (
+              <button className="btn btn-ghost btn-sm" type="button" disabled={notices.length === 0} onClick={attention.dismissAll}>
+                Dismiss all
+              </button>
+            ) : null}
           </div>
           <div className="notif-body">
-            {tab === "notifications" ? (
+            {tab === "attention" ? (
+              notices.length === 0 ? (
+                <p className="attention-ok">
+                  <Icon name="success" size={14} />
+                  Nothing requires attention.
+                </p>
+              ) : (
+                <ul className="bell-list attention-list">
+                  {notices.map((n) => (
+                    <li key={n.key} className={`attention-item is-${n.tone}`}>
+                      <span className="attention-pip" aria-hidden="true" />
+                      <span className="bell-item attention-text">
+                        <span className="bell-body">{n.text}</span>
+                        {n.href ? (
+                          <Link href={n.href} onClick={() => setOpen(false)}>
+                            {n.linkLabel ?? "Open"}
+                          </Link>
+                        ) : null}
+                      </span>
+                      <button className="btn btn-ghost btn-sm btn-icon" type="button" aria-label="Dismiss" title="Dismiss" onClick={() => attention.dismiss([n.key])}>
+                        ×
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )
+            ) : tab === "notifications" ? (
               <>
                 {error ? <p className="muted">{error}</p> : null}
                 {items === null && !error ? <p className="muted">Loading…</p> : null}
@@ -243,7 +291,7 @@ export function NotificationBell() {
             )}
           </div>
           <div className="notif-foot">
-            <Link href={tab === "notifications" ? "/notifications" : "/tasks"} onClick={() => setOpen(false)}>
+            <Link href={tab === "tasks" ? "/tasks" : "/notifications"} onClick={() => setOpen(false)}>
               View all
             </Link>
             <Link href="/theme/notifications" onClick={() => setOpen(false)}>

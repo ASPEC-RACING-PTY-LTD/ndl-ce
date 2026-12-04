@@ -28,7 +28,8 @@ import type { PhysicalDisk } from "../api/client";
 import type { DatastoreRuntime, DistributedRuntime, LibraryItem, LVMRuntime, StoragePool, StorageVolume, ZFSRuntime } from "../api/phase3";
 import { Field } from "../components/Field";
 import { LoadingState } from "../components/EmptyState";
-import { PageHeader } from "../components/PageHeader";
+import { PageHeader, SectionScopeProvider } from "../components/PageHeader";
+import { StorageManagePage } from "./StorageManagePage";
 import { formatBytes } from "../format";
 import { hasGrant } from "../rbac";
 import { useSession } from "../session";
@@ -362,8 +363,6 @@ export function StoragePage() {
       {error ? (
         <ErrorNotice error={error} />
       ) : null}
-      {!firstRun ? <HostDiskPanel mutate={mutate} /> : null}
-      {!firstRun ? <R2BucketsPanel mutate={hasGrant(user, "cloudflare.manage")} /> : null}
       {firstRun || addKind ? (
       <Dialog
         open={firstRun || Boolean(addKind)}
@@ -694,48 +693,6 @@ export function StoragePage() {
       </Dialog>
       ) : null}
       <article className="panel table-card">
-        <h2>Host disks</h2>
-        <p className="page-kicker">
-          Physical devices on this host. This is not a storage pool. Unused disks can be assigned directly to a VM without
-          formatting.
-        </p>
-        {hostDisks.length === 0 ? (
-          <p className="muted">No whole disks reported.</p>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Disk</th>
-                  <th>Path</th>
-                  <th>Capacity</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {hostDisks.map((d) => (
-                  <tr key={d.id}>
-                    <td>
-                      {d.display_name || d.model || d.id}
-                      {d.existing_data ? " (existing data)" : ""}
-                    </td>
-                    <td>{d.by_id_path || d.id}</td>
-                    <td>{d.size_bytes ? formatBytes(d.size_bytes) : "Not reported"}</td>
-                    <td>
-                      {d.assigned_workload_name
-                        ? `Assigned directly to VM: ${d.assigned_workload_name}`
-                        : d.eligible
-                          ? "Available physical device"
-                          : (d.reasons ?? []).join("; ") || "Unavailable"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </article>
-      <article className="panel table-card">
         <h2>Pools</h2>
         {loadState === "collecting" ? (
           <LoadingState label="Collecting" />
@@ -872,7 +829,8 @@ export function StoragePage() {
               </div>
             ) : null}
           </dl>
-          {overcommitNote(pool) ? (
+          {/* The server sends its own over-provisioning warning; show ours only when it did not. */}
+          {overcommitNote(pool) && !(pool.warning_text ?? []).some((t) => t.startsWith("Logical provisioned")) ? (
             <p className="banner banner-warn" role="status">
               {overcommitNote(pool)}
             </p>
@@ -891,7 +849,7 @@ export function StoragePage() {
         </article>
       ) : null}
       {pool && (volumeCreate || imageUpload) ? (
-        <div className="card-grid">
+        <div className="pair-grid storage-forms">
           {volumeCreate ? (
           <article className="panel">
             <h2>Create volume</h2>
@@ -959,7 +917,7 @@ export function StoragePage() {
           ) : null}
         </div>
       ) : null}
-      <article className="panel">
+      <article className="panel storage-list">
         <h2>Volumes</h2>
         {volumes.length === 0 ? (
           <p className="muted">No volumes.</p>
@@ -1011,7 +969,7 @@ export function StoragePage() {
           </div>
         )}
       </article>
-      <article className="panel">
+      <article className="panel storage-list">
         <h2>Image library</h2>
         {images.length === 0 ? (
           <p className="muted">No library items.</p>
@@ -1069,6 +1027,61 @@ export function StoragePage() {
           </div>
         )}
       </article>
+      <section className="storage-host" aria-label="Host disks">
+        <div className="pair-grid">
+        {!firstRun ? <HostDiskPanel mutate={mutate} /> : null}
+        <article className="panel table-card">
+          <h2>Host disks</h2>
+          <p className="page-kicker">
+            Physical devices on this host. This is not a storage pool. Unused disks can be assigned directly to a VM without
+            formatting.
+          </p>
+          {hostDisks.length === 0 ? (
+            <p className="muted">No whole disks reported.</p>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Disk</th>
+                    <th>Path</th>
+                    <th>Capacity</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {hostDisks.map((d) => (
+                    <tr key={d.id}>
+                      <td>
+                        {d.display_name || d.model || d.id}
+                        {d.existing_data ? " (existing data)" : ""}
+                      </td>
+                      <td>{d.by_id_path || d.id}</td>
+                      <td>{d.size_bytes ? formatBytes(d.size_bytes) : "Not reported"}</td>
+                      <td>
+                        {d.assigned_workload_name
+                          ? `Assigned directly to VM: ${d.assigned_workload_name}`
+                          : d.eligible
+                            ? "Available physical device"
+                            : (d.reasons ?? []).join("; ") || "Unavailable"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </article>
+        </div>
+      </section>
+      {!firstRun ? (
+        <div id="manage" className="storage-manage">
+          <SectionScopeProvider>
+            <StorageManagePage />
+          </SectionScopeProvider>
+        </div>
+      ) : null}
+      {!firstRun ? <R2BucketsPanel mutate={hasGrant(user, "cloudflare.manage")} /> : null}
     </section>
   );
 }

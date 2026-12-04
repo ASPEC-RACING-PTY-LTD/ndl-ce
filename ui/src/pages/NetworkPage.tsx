@@ -299,21 +299,23 @@ export function NetworkPage() {
       ) : items.length === 0 ? (
         <EmptyState title="No networks">Create an isolated network to get started.</EmptyState>
       ) : (
-        <div className="content-grid">
+        <div className="content-grid net-cards">
           {items.map((net) => (
-            <article key={net.id} className="compact-card">
-              <h3>{net.name}</h3>
-              <p>
-                {kindLabel(net.kind)} · {net.bridge_name || "no locator"}
+            <article key={net.id} className="compact-card net-card">
+              <div className="net-card-head">
+                <h3>{net.name}</h3>
+                <StatusBadge status={net.status} />
+              </div>
+              <p className="net-card-kind">
+                {kindLabel(net.kind)} · <code>{net.bridge_name || "no locator"}</code>
               </p>
               <p className="field-hint">
                 {net.ipv4_cidr || "No subnet"} · {net.dhcp ? "DHCP on" : "DHCP off"}
+                {net.danger === "dangerous" ? " · Dangerous change" : ""}
               </p>
-              <StatusBadge status={net.status} />
-              {net.danger === "dangerous" ? <p className="field-hint">Dangerous change</p> : null}
               {mutate ? (
-                <div className="btn-row is-flush">
-                  <button className="btn btn-ghost" type="button" onClick={() => void onApply(net.id)}>
+                <div className="btn-row is-flush net-card-actions">
+                  <button className="btn btn-secondary btn-sm" type="button" onClick={() => void onApply(net.id)}>
                     {net.status === "available" ? "Re-apply" : "Apply"}
                   </button>
                   {net.kind !== "lan-bridge" && net.name.trim().toLowerCase() !== "lan" ? (
@@ -332,7 +334,7 @@ export function NetworkPage() {
         </div>
       )}
       {vlans.length + bonds.length + policies.length + overlays.length > 0 ? (
-        <div className="content-grid">
+        <div className="content-grid net-cards">
           {vlans.map((v) => (
             <article key={v.id} className="compact-card">
               <h3>VLAN {v.vlan_id}</h3>
@@ -405,13 +407,15 @@ export function NetworkPage() {
           ))}
         </div>
       ) : null}
-      <article className="stack">
-        <h2>Host NICs</h2>
+      <article className="stack net-nics">
+        <div className="section-head">
+          <h2>Host NICs</h2>
+        </div>
         {shownNICs.length === 0 ? (
           <p>NIC inventory is still collecting.</p>
         ) : (
-          <div className="data-list">
-            <table>
+          <div className="table-wrap">
+            <table className="table">
               <thead>
                 <tr>
                   <th>Name</th>

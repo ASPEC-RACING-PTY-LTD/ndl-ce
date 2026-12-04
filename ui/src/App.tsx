@@ -230,11 +230,11 @@ function matchPage(path: string) {
   }
   const network = networkRoute(path);
   if (network) {
-    if (path === "/settings/cluster") {
-      // Cluster moved under Network; the old address still lands there.
-      window.history.replaceState({}, "", "/network/cluster");
+    if (network.moved) {
+      // Cluster moved to the Node page; its old addresses still land there.
+      return <Redirect to={network.moved} />;
     }
-    return <NetworkHubPage tab={network.tab} section={network.section} />;
+    return <NetworkHubPage section={network.section} />;
   }
   if (path === "/workloads/new/system-container") {
     return <WorkloadCreatePage />;
@@ -333,11 +333,6 @@ function matchPage(path: string) {
       window.history.replaceState({}, "", "/docker/uptime");
     }
     return <DockerHubPage tab="uptime" />;
-  }
-  if (path === "/cloudflare") {
-    // Cloudflare moved under Network; the old address still lands there.
-    window.history.replaceState({}, "", "/network/cloudflare");
-    return <NetworkHubPage tab="cloudflare" />;
   }
   if (path === "/codehold") {
     return <CodeholdPage />;

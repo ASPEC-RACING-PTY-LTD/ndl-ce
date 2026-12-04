@@ -118,13 +118,38 @@ export function ClaudeAgentPage() {
         title="Claude Agent"
         kicker="Claude Code in its own system container. You chat with it on claude.ai or in the Claude app; it only reaches the game server folders and actions you grant here."
         actions={
-          <button
-            className="btn btn-secondary"
-            type="button"
-            onClick={() => void reload()}
-          >
-            Refresh
-          </button>
+          <>
+            <button
+              className="btn btn-secondary"
+              type="button"
+              onClick={() => void reload()}
+            >
+              Refresh
+            </button>
+            {data.workload_id ? (
+              <button
+                className="btn btn-danger"
+                type="button"
+                disabled={busy}
+                title="Takes the agent's access to every folder away, then deletes its container and the Claude sign-in stored in it. Your game server files are not touched."
+                onClick={() => {
+                  if (
+                    confirmAction(
+                      "Remove the Claude Agent? Its container and Claude sign-in are deleted.",
+                    )
+                  ) {
+                    void run(
+                      "Removing the agent",
+                      () => removeClaudeAgent(),
+                      "The agent was removed.",
+                    );
+                  }
+                }}
+              >
+                Remove agent
+              </button>
+            ) : null}
+          </>
         }
       />
       {error ? <ErrorNotice error={error} /> : null}
@@ -250,51 +275,25 @@ export function ClaudeAgentPage() {
             />
           ) : null}
 
-          <div className="sys-grid ca-grid">
-            {!ready ? (
-              <SetupPanel
-                data={data}
-                busy={busy}
-                onSetup={(body) => run("Setup", () => setupClaudeAgent(body))}
-              />
-            ) : null}
-            {ready && !stopped ? (
-              <SignInPanel data={data} busy={busy} run={run} />
-            ) : null}
-            {ready ? <SettingsPanel data={data} busy={busy} run={run} /> : null}
+          <div className="ca-layout">
+            <div className="ca-col">
+              {!ready ? (
+                <SetupPanel
+                  data={data}
+                  busy={busy}
+                  onSetup={(body) => run("Setup", () => setupClaudeAgent(body))}
+                />
+              ) : null}
+              {ready && !stopped ? (
+                <SignInPanel data={data} busy={busy} run={run} />
+              ) : null}
+              {ready ? <SettingsPanel data={data} busy={busy} run={run} /> : null}
+            </div>
             <GrantsPanel data={data} busy={busy} run={run} />
             {ready && !stopped ? (
-              <ConnectionsPanel data={data} busy={busy} run={run} />
-            ) : null}
-            {data.workload_id ? (
-              <article className="panel sys-card">
-                <h2>Remove the agent</h2>
-                <p className="muted">
-                  Takes the agent's access to every folder away, then deletes
-                  its container and the Claude sign-in stored in it. Your game
-                  server files are not touched.
-                </p>
-                <button
-                  className="btn btn-danger"
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    if (
-                      confirmAction(
-                        "Remove the Claude Agent? Its container and Claude sign-in are deleted.",
-                      )
-                    ) {
-                      void run(
-                        "Removing the agent",
-                        () => removeClaudeAgent(),
-                        "The agent was removed.",
-                      );
-                    }
-                  }}
-                >
-                  Remove agent
-                </button>
-              </article>
+              <div className="ca-col">
+                <ConnectionsPanel data={data} busy={busy} run={run} />
+              </div>
             ) : null}
           </div>
         </>
@@ -437,9 +436,9 @@ function SignInPanel({
   const st = data.status;
   if (st?.logged_in) {
     return (
-      <article className="panel sys-card">
-        <h2>2. Claude account</h2>
-        <p>
+      <article className="panel sys-card ca-card">
+        <h2>Claude account</h2>
+        <p className="ca-text">
           Signed in as <strong>{st.account || "your Claude account"}</strong>
           {st.plan ? ` (${st.plan})` : ""}. Start a chat on{" "}
           <a
@@ -453,7 +452,7 @@ function SignInPanel({
         </p>
         <div className="btn-row">
           <button
-            className="btn btn-secondary"
+            className="btn btn-secondary btn-sm"
             type="button"
             disabled={busy}
             onClick={() =>
@@ -467,7 +466,7 @@ function SignInPanel({
             Restart Remote Control
           </button>
           <button
-            className="btn btn-secondary"
+            className="btn btn-secondary btn-sm"
             type="button"
             disabled={busy}
             onClick={() => {
@@ -617,9 +616,9 @@ function GrantsPanel({
   }
 
   return (
-    <article className="panel sys-card sys-span-all">
-      <h2>{data.state === "ready" ? "3. Access" : "Access"}</h2>
-      <p className="muted">
+    <article className="panel sys-card ca-card ca-access">
+      <h2>Access</h2>
+      <p className="muted ca-text">
         Shared folders appear in the agent under /srv/&lt;server&gt;/.
         Everything else on the host is out of its reach.
         {data.state !== "ready"
@@ -931,7 +930,7 @@ function SettingsPanel({
   }, [data.name, data.permission_mode]);
   const changed = name.trim() !== data.name || mode !== data.permission_mode;
   return (
-    <article className="panel sys-card">
+    <article className="panel sys-card ca-card">
       <h2>Settings</h2>
       <form
         className="stack"
@@ -983,18 +982,22 @@ function ConnectionsPanel({
   const [adding, setAdding] = useState(false);
   const conns = data.connections ?? [];
   return (
-    <article className="panel sys-card">
+    <article className="panel sys-card ca-card">
       <h2>Connections</h2>
-      <p className="muted">
+      <p className="muted ca-text">
         Extra Remote Control connections, each its own entry in claude.ai/code
         with its own Linux user, Claude sign-in and access to system containers.
-        Folders are shared read-write with secrets hidden. Saving a connection's
-        folders restarts the agent's container, which ends open chats on every
-        connection.
+        Folders are shared read-write; saving them restarts the agent's
+        container, which ends open chats.
       </p>
-      {conns.map((c) => (
-        <ConnectionCard key={c.id} conn={c} data={data} busy={busy} run={run} />
-      ))}
+      {conns.length ? (
+        <ul className="ca-conns">
+          {conns.map((c) => (
+            <ConnectionCard key={c.id} conn={c} data={data} busy={busy} run={run} />
+          ))}
+        </ul>
+      ) : null}
+      {conns[0]?.hidden ? <p className="muted ca-hidden">Hidden in every connection: {conns[0].hidden}.</p> : null}
       {adding ? (
         <ConnectionForm
           data={data}
@@ -1013,7 +1016,7 @@ function ConnectionsPanel({
         />
       ) : conns.length < (data.max_connections ?? 8) ? (
         <button
-          className="btn btn-secondary"
+          className="btn btn-secondary btn-sm"
           type="button"
           disabled={busy}
           onClick={() => setAdding(true)}
@@ -1042,16 +1045,9 @@ function ConnectionCard({
   const st = conn.status;
   const ready = conn.state === "ready";
   return (
-    <div
-      className="stack"
-      style={{
-        borderTop: "1px solid var(--border, #ddd)",
-        paddingTop: 12,
-        marginTop: 12,
-      }}
-    >
-      <h3>
-        {conn.name}{" "}
+    <li className="ca-conn">
+      <h3 className="ca-conn-head">
+        <span>{conn.name}</span>
         <StatusBadge
           status={
             conn.state === "failed"
@@ -1075,20 +1071,19 @@ function ConnectionCard({
       </h3>
       {conn.error ? <ErrorNotice error={conn.error} /> : null}
       {conn.status_error ? <ErrorNotice error={conn.status_error} /> : null}
-      <ul>
-        {conn.containers.map((g) => (
-          <li key={g.id}>
-            <strong>{g.name || g.id}</strong>:{" "}
-            {g.folders.length ? g.folders.join(", ") : "no folders"}
+      <p className="ca-conn-meta">
+        {conn.containers.map((g, i) => (
+          <span key={g.id}>
+            {i > 0 ? " · " : ""}
+            <strong>{g.name || g.id}</strong>: {g.folders.length ? g.folders.join(", ") : "no folders"}
             {g.shell ? " + shell" : ""}
-          </li>
+          </span>
         ))}
-      </ul>
-      <p className="muted">Hidden: {conn.hidden}.</p>
+      </p>
+      {conn.hidden && conn.hidden !== data.connections?.[0]?.hidden ? <p className="muted ca-hidden">Hidden: {conn.hidden}.</p> : null}
       {ready && st?.logged_in ? (
-        <p>
-          Signed in as <strong>{st.account || "your Claude account"}</strong>.
-          Pick <strong>{conn.name}</strong> on claude.ai/code.
+        <p className="muted ca-conn-meta">
+          Signed in as <strong>{st.account || "your Claude account"}</strong>. Pick <strong>{conn.name}</strong> on claude.ai/code.
         </p>
       ) : null}
       {editing ? (
@@ -1159,10 +1154,10 @@ function ConnectionCard({
           </div>
         </form>
       ) : (
-        <div className="btn-row">
+        <div className="btn-row ca-conn-actions">
           {ready && !st?.logged_in ? (
             <button
-              className="btn btn-primary"
+              className="btn btn-primary btn-sm"
               type="button"
               disabled={busy || !st?.installed}
               onClick={() =>
@@ -1179,7 +1174,7 @@ function ConnectionCard({
           ) : null}
           {ready && st?.logged_in ? (
             <button
-              className="btn btn-secondary"
+              className="btn btn-secondary btn-sm"
               type="button"
               disabled={busy}
               onClick={() =>
@@ -1195,7 +1190,7 @@ function ConnectionCard({
           ) : null}
           {conn.state === "ready" || conn.state === "failed" ? (
             <button
-              className="btn btn-secondary"
+              className="btn btn-secondary btn-sm"
               type="button"
               disabled={busy}
               onClick={() => setEditing(true)}
@@ -1205,7 +1200,7 @@ function ConnectionCard({
           ) : null}
           {ready && st?.logged_in ? (
             <button
-              className="btn btn-secondary"
+              className="btn btn-secondary btn-sm"
               type="button"
               disabled={busy}
               onClick={() => {
@@ -1223,7 +1218,7 @@ function ConnectionCard({
           ) : null}
           {conn.state !== "removing" && conn.state !== "installing" ? (
             <button
-              className="btn btn-danger"
+              className="btn btn-danger btn-sm"
               type="button"
               disabled={busy}
               onClick={() => {
@@ -1245,7 +1240,7 @@ function ConnectionCard({
           ) : null}
         </div>
       )}
-    </div>
+    </li>
   );
 }
 

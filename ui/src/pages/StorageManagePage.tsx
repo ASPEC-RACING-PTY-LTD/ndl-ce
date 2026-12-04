@@ -461,20 +461,3 @@ async function openInFiles(abs: string, dir: boolean) {
   const node = nodes[0]?.id ?? "local";
   navigate(`/nodes/${node}/files?path=${encodeURIComponent(target)}`);
 }
-
-export type StorageTab = "storage" | "manage";
-
-/** StorageTabs switches between the Storage and Manage pages. */
-export function StorageTabs({ tab, onChange }: { tab: StorageTab; onChange: (t: StorageTab) => void }) {
-  return (
-    <Segmented<StorageTab>
-      ariaLabel="Storage sections"
-      value={tab}
-      onChange={onChange}
-      options={[
-        { id: "storage", label: "Storage" },
-        { id: "manage", label: "Manage" },
-      ]}
-    />
-  );
-}

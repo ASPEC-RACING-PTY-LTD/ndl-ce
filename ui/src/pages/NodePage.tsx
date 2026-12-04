@@ -17,7 +17,10 @@ import {
 import type { Capability, EventItem, HardwareResponse, MetricSeries, MetricsResponse, NodeSummary } from "../api/phase2";
 import { Link } from "../components/Link";
 import { Field } from "../components/Field";
-import { PageHeader } from "../components/PageHeader";
+import { PageHeader, SectionScopeProvider } from "../components/PageHeader";
+import { useNavDisclosure } from "../nav/NavDisclosure";
+import { ClusterPage } from "./ClusterPage";
+import { EdgeNodesSection } from "./EdgePage";
 import { PageNav, type PageNavItem } from "../components/PageNav";
 import { usePref } from "../prefs";
 import { Segmented } from "../ui/Segmented";
@@ -49,6 +52,7 @@ export function NodePage() {
   const session = useSession();
   const user = session.status === "ready" ? session.user : null;
   const roleAccess = hasRoleAccess(user);
+  const { capabilityOn } = useNavDisclosure();
   const [nodes, setNodes] = useState<NodeSummary | "loading" | "missing">("loading");
   const [id, setId] = useState<string | null>(null);
 
@@ -97,6 +101,7 @@ export function NodePage() {
 
   const tab = nodeTab(path);
   const elsewhere = nodeElsewhere(path);
+  const clusterOn = capabilityOn("clustering");
   // Metrics and logs need a role, or metrics on this node's grant.
   const showMetrics = roleAccess || canOnItem(user, "node", id, "metrics.read");
   if (elsewhere) {
@@ -114,6 +119,7 @@ export function NodePage() {
         <>
           <NodeSummaryView id={id} fallback={nodes} />
           <NodeHardwareView id={id} />
+          {clusterOn ? <NodeCluster /> : null}
         </>
       ) : null}
       {tab === "metrics" && showMetrics ? <NodeMonitorView id={id} /> : null}
@@ -187,28 +193,53 @@ function NodeSummaryView({ id, fallback }: { id: string; fallback: NodeSummary }
         <SummaryCard label="Memory" value={formatBytes(node.memory_bytes)} meta={`Observed ${formatWhen(node.observed_at)}`} />
         <SummaryCard label="Support" value={node.support_tier || "Not reported"} meta={honestStatus(node.status)} />
       </div>
-      <div className="card-grid">
-      <article className="panel">
-        <h2>Capabilities</h2>
+      <section className="panel node-caps" aria-labelledby="node-caps-heading">
+        <h2 id="node-caps-heading">Capabilities</h2>
         {caps.length === 0 ? (
-          <p>Not reported</p>
+          <p className="muted">Not reported</p>
         ) : (
-          <ul className="plain-list">
+          <ul className="cap-grid">
             {caps.map((c) => (
-              <li key={c.id}>
-                {c.id}: {honestStatus(c.status)}
-                {c.detail ? ` (${c.detail})` : ""}
+              <li key={c.id} className={`cap-item is-${capTone(c.status)}`} title={c.detail || undefined}>
+                <span className="health-pip" aria-hidden="true" />
+                <span className="cap-name">{c.id}</span>
+                <span className="cap-status">{honestStatus(c.status)}</span>
+                {c.detail ? <span className="cap-detail muted">{c.detail}</span> : null}
               </li>
             ))}
           </ul>
         )}
-      </article>
-      </div>
+      </section>
     </div>
   );
 }
 
-/** RemoteNodeHelper adds a worker over WireGuard; it sits on Network > Cluster. */
+function capTone(status?: string): string {
+  return status === "available" ? "ok" : status === "unavailable" || status === "failed" ? "bad" : "unknown";
+}
+
+/** NodeCluster is the cluster this node leads: workers, edge addresses and remote workers. */
+function NodeCluster() {
+  useEffect(() => {
+    if (window.location.hash !== "#cluster") {
+      return;
+    }
+    const timer = setTimeout(() => document.getElementById("cluster")?.scrollIntoView({ block: "start" }), 300);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <section id="cluster" className="node-cluster" aria-label="Cluster">
+      <SectionScopeProvider>
+        <ClusterPage />
+        <div className="pair-grid">
+          <EdgeNodesSection />
+          <RemoteNodeHelper />
+        </div>
+      </SectionScopeProvider>
+    </section>
+  );
+}
+
 export function RemoteNodeHelper() {
   const session = useSession();
   const mutate = Boolean(
@@ -367,8 +398,12 @@ function NodeHardwareView({ id }: { id: string }) {
     gpu: hasGpu ? (
       <article className="panel">
         <h2>GPUs</h2>
-        <HardwareTable title="Detected" rows={inv.gpus ?? []} keys={["id", "vendor", "pci", "driver"]} bare />
-        {roleAccess ? <GpuPage /> : null}
+        <HardwareTable title="Detected devices" rows={inv.gpus ?? []} keys={["id", "vendor", "pci", "driver"]} bare />
+        {roleAccess ? (
+          <div className="hw-gpu-tools">
+            <GpuPage />
+          </div>
+        ) : null}
       </article>
     ) : null,
     disks: (
@@ -401,7 +436,8 @@ function NodeHardwareView({ id }: { id: string }) {
           This inventory is stale. Values are the last observation, not zeros.
         </p>
       ) : null}
-      <div className="btn-row is-flush">
+      <div className="section-head">
+        <h2>Hardware</h2>
         <button className="btn btn-ghost btn-sm" type="button" aria-pressed={editing} onClick={() => setEditing((v) => !v)}>
           {editing ? "Done" : "Customise layout"}
         </button>
@@ -450,7 +486,7 @@ function NodeHardwareView({ id }: { id: string }) {
       ) : null}
       <div className="hw-grid">
         {shown.map((k) => (
-          <div key={k} className={"hw-cell" + (k === "gpu" || k === "pci" || k === "iommu" ? " is-wide" : "")}>
+          <div key={k} className={"hw-cell is-" + k + (k === "cpu" || k === "memory" || k === "temps" || k === "firmware" ? "" : " is-wide")}>
             {sections[k]}
           </div>
         ))}
@@ -739,12 +775,21 @@ function HardwareTable({
   const usable = rows.filter((row) => Object.keys(row).length > 0);
   const Box = bare ? "div" : "article";
   return (
-    <Box className={bare ? undefined : "panel"}>
+    <Box className={bare ? undefined : "panel hw-panel"}>
       {bare ? <h3>{title}</h3> : <h2>{title}</h2>}
       {usable.length === 0 ? (
-        <p>{empty || "Not reported"}</p>
+        <p className="muted">{empty || "Not reported"}</p>
+      ) : usable.length === 1 && !bare ? (
+        <dl className="hw-facts">
+          {keys.map((k) => (
+            <div key={k}>
+              <dt>{k.replaceAll("_", " ")}</dt>
+              <dd>{cell(usable[0][k])}</dd>
+            </div>
+          ))}
+        </dl>
       ) : (
-        <div className="table-wrap">
+        <div className="table-wrap hw-table">
           <table>
             <thead>
               <tr>

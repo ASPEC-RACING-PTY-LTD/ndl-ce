@@ -62,13 +62,8 @@ export const ADMIN_SECTIONS: Section[] = [
     children: [
       // Approvals are part of the Users page.
       { id: "users", label: "Users", href: "/users", anyPermission: ["users.read", "approvals.view"], match: exact("/users", "/iam/approvals") },
-      {
-        id: "access",
-        label: "Access control",
-        href: "/iam/access",
-        anyPermission: ["roles.manage", "identity.group.manage", "api_access.manage", "identity.token.create"],
-        match: exact("/iam/access", "/api-access"),
-      },
+      { id: "access", label: "Access control", href: "/iam/access", anyPermission: ["identity.read", "roles.manage", "identity.group.manage"], match: exact("/iam/access") },
+      { id: "api-access", label: "API access", href: "/api-access", anyPermission: ["api_access.manage"], match: exact("/api-access") },
       { id: "helix", label: "Helix", href: "/iam/helix", anyPermission: ["helix.manage", "helix.kill"], match: exact("/iam/helix") },
     ],
   },
@@ -89,10 +84,10 @@ export const ADMIN_SECTIONS: Section[] = [
       p === "/claude-agent" ||
       p === "/databases",
     children: [
-      { id: "node", label: "Node", href: "/node", items: [{ kind: "node" }], match: (p) => p === "/node" || p.startsWith("/node/") },
+      { id: "node", label: "Node", href: "/node", items: [{ kind: "node" }], match: (p) => p === "/node" || p.startsWith("/node/") || p === "/settings/cluster" || p === "/network/cluster" },
       { id: "storage", label: "Storage", href: "/storage", match: under("/storage") },
-      // Network holds Edge forwarding, DDoS Protection, Cluster, Cloudflare, Caddy and Nginx.
-      { id: "network", label: "Network", href: "/network", match: (p) => under("/network")(p) || p === "/cloudflare" || p === "/settings/cluster" },
+      // Network holds Edge forwarding, DDoS Protection, Cloudflare, Caddy and Nginx; Cluster is on Node.
+      { id: "network", label: "Network", href: "/network", match: (p) => (under("/network")(p) && p !== "/network/cluster") || p === "/cloudflare" },
       { id: "docker", label: "Docker", href: "/docker", capability: "docker", items: [{ kind: "docker" }], match: (p) => under("/docker")(p) || p === "/uptime" },
       { id: "codehold", label: "CodeHold", href: "/codehold", capability: "codehold", match: under("/codehold") },
       { id: "claude-agent", label: "Claude Agent", href: "/claude-agent", capability: "claude_agent" },

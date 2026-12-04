@@ -175,11 +175,13 @@ function HelixManage() {
         </div>
       </div>
 
-      <KillPanel kill={data.kill} running={data.running.length} canRelease onChange={reload} />
-      <ApprovalsPanel data={data} run={run} />
-      <CredentialsPanel data={data} run={run} />
+      <div className="pair-grid">
+        <KillPanel kill={data.kill} running={data.running.length} canRelease onChange={reload} />
+        <ApprovalsPanel data={data} run={run} />
+        <CredentialsPanel data={data} run={run} />
+        <SettingsPanel data={data} run={run} />
+      </div>
       <MachinesPanel data={data} run={run} />
-      <SettingsPanel data={data} run={run} />
       {data.running.length > 0 ? (
         <div className="panel sys-card">
           <h2>Running now</h2>

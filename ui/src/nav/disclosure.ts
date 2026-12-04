@@ -98,7 +98,8 @@ export function groupedModules(items: NavModule[]): { label: string; items: NavM
 /** NavOrder is the user's order of sidebar entries, by group label. */
 export type NavOrder = Record<string, string[]>;
 
-export const NAV_ORDER_KEY = "nav.order";
+// v2: the default order changed with the Dec 2026 layout; older saved orders are dropped.
+export const NAV_ORDER_KEY = "nav.order.v2";
 
 /** applyNavOrder sorts each group's entries in the user's saved order; entries not in it keep their place after the ordered ones. */
 export function applyNavOrder<T extends { label: string; items: NavModule[] }>(groups: T[], order: NavOrder | null | undefined): T[] {

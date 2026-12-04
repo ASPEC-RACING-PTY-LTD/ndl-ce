@@ -183,7 +183,7 @@ export function HostDiskPanel({ mutate }: { mutate: boolean }) {
       ) : null}
 
       <div className="btn-row is-flush">
-        <button className="btn" type="button" onClick={() => navigate("/storage/manage")}>
+        <button className="btn" type="button" onClick={() => (document.getElementById("manage") ? document.getElementById("manage")?.scrollIntoView({ block: "start", behavior: "smooth" }) : navigate("/storage/manage"))}>
           Find what is using space
         </button>
       </div>

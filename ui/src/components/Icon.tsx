@@ -367,6 +367,7 @@ export function navIcon(label: string): IconName {
     case "Add Features":
       return "settings";
     case "API Access":
+    case "API access":
       return "key";
     case "Users":
       return "users";

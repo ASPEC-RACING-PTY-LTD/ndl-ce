@@ -114,7 +114,7 @@ describe("navigation for a person without a role", () => {
     const nav = (u: MeResponse) =>
       modernNav(visibleSections(INSTANCE_SECTIONS, u, allOff), visibleSections(ADMIN_SECTIONS, u, allOff), modernShow(u));
     const labels = nav(workloadOnly).flatMap((g) => g.items.map((i) => i.label));
-    expect(labels).toEqual(["Workloads", "VMs", "Terminal"]);
+    expect(labels).toEqual(["Terminal", "Workloads", "VMs"]);
     expect(nav(nothing).flatMap((g) => g.items)).toEqual([]);
   });
 
@@ -207,7 +207,7 @@ describe("navigation for role holders is unchanged", () => {
       visibleSections(ADMIN_SECTIONS, superadmin, allOff),
       modernShow(superadmin),
     ).flatMap((g) => g.items.map((i) => i.label));
-    expect(adminNav).toEqual(expect.arrayContaining(["Dashboard", "Administration", "Workloads", "Terminal", "Files", "Node", "Backups", "Users", "System"]));
+    expect(adminNav).toEqual(expect.arrayContaining(["Dashboard", "Overview", "API access", "Workloads", "Terminal", "Files", "Node", "Backups", "Users", "System"]));
     const viewerModules = visibleModules(parseDisclosurePrefs(null), {}, viewer.roles, viewer.grants, viewer).map((m) => m.id);
     expect(viewerModules).toEqual(expect.arrayContaining(["dashboard", "workloads", "storage", "network", "docs", "audit"]));
     expect(visiblePaletteActions(["user"], viewer).some((a) => a.id === "storage")).toBe(true);

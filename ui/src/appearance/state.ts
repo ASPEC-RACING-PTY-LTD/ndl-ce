@@ -144,6 +144,7 @@ export function isDesignKey(key: string): boolean {
   return (
     key === "theme" ||
     key === "nav.order" ||
+    key === "nav.order.v2" ||
     key === NAV_LAYOUT_KEY ||
     key === INSTANCE_LAYOUT_KEY ||
     key === NOTIFY_KEY ||

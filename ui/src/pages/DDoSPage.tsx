@@ -313,7 +313,7 @@ export function DDoSPage({ embedded = false }: { embedded?: boolean } = {}) {
           ))}
         </div>
       ) : null}
-      <div className="hub-tabs">
+      <div className="hub-tabs net-tabs-row">
         <Segmented<Tab>
           ariaLabel="DDoS protection sections"
           value={tab}
@@ -325,18 +325,14 @@ export function DDoSPage({ embedded = false }: { embedded?: boolean } = {}) {
             { id: "settings", label: "Settings" },
           ]}
         />
+        {tab === "targets" && canManage ? (
+          <button className="btn btn-sm btn-primary" type="button" onClick={() => setEditing({ target: null })}>
+            Protect a service
+          </button>
+        ) : null}
       </div>
       {tab === "targets" ? (
         <>
-          <div className="toolbar">
-            <div className="toolbar-group">
-              {canManage ? (
-                <button className="btn btn-sm btn-primary" type="button" onClick={() => setEditing({ target: null })}>
-                  Protect a service
-                </button>
-              ) : null}
-            </div>
-          </div>
           {targets.length === 0 ? (
             <EmptyState title="Nothing is protected yet">
               Game servers are protected automatically when Game Servers is on. Add a workload, a host service or your own destination with Protect a service.

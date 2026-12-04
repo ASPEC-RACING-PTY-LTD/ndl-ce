@@ -10,14 +10,8 @@ type Section = { href: string; label: string; icon: IconName; permissions: strin
 const SECTIONS: Section[] = [
   // Users holds approval requests too.
   { href: "/users", label: "Users", icon: "users", permissions: ["users.read", "approvals.view"], also: ["/iam/approvals"] },
-  // Access control holds API access too (tokens and service accounts).
-  {
-    href: "/iam/access",
-    label: "Access control",
-    icon: "shield",
-    permissions: ["roles.manage", "identity.group.manage", "api_access.manage", "identity.token.create"],
-    also: ["/api-access"],
-  },
+  { href: "/iam/access", label: "Access control", icon: "shield", permissions: ["identity.read", "roles.manage", "identity.group.manage"] },
+  { href: "/api-access", label: "API access", icon: "key", permissions: ["api_access.manage"] },
   // Helix: SuperAdmins configure it; Admins see its kill switch.
   { href: "/iam/helix", label: "Helix", icon: "key", permissions: ["helix.manage", "helix.kill"] },
 ];

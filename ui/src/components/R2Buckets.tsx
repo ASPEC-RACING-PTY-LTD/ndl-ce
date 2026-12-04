@@ -89,38 +89,40 @@ export function R2BucketsPanel({ mutate }: { mutate: boolean }) {
           {a.error ? <ErrorNotice error={a.error} /> : null}
           {!a.error && a.buckets.length === 0 ? <p className="muted">No buckets.</p> : null}
           {a.buckets.length ? (
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Bucket</th>
-                  <th>Location</th>
-                  <th>Created</th>
-                  {mutate ? <th>Actions</th> : null}
-                </tr>
-              </thead>
-              <tbody>
-                {a.buckets.map((b) => (
-                  <tr key={b.name}>
-                    <td>{b.name}</td>
-                    <td>{b.location || "Automatic"}</td>
-                    <td>{b.creation_date ? new Date(b.creation_date).toLocaleDateString() : ""}</td>
-                    {mutate ? (
-                      <td>
-                        <button
-                          className="btn btn-sm btn-ghost btn-danger-text"
-                          type="button"
-                          disabled={busy}
-                          aria-label={`Delete bucket ${b.name}`}
-                          onClick={() => setDeleting({ account: a.account_id, bucket: b })}
-                        >
-                          Delete
-                        </button>
-                      </td>
-                    ) : null}
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Bucket</th>
+                    <th>Location</th>
+                    <th>Created</th>
+                    {mutate ? <th>Actions</th> : null}
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {a.buckets.map((b) => (
+                    <tr key={b.name}>
+                      <td>{b.name}</td>
+                      <td>{b.location || "Automatic"}</td>
+                      <td>{b.creation_date ? new Date(b.creation_date).toLocaleDateString() : ""}</td>
+                      {mutate ? (
+                        <td>
+                          <button
+                            className="btn btn-sm btn-ghost btn-danger-text"
+                            type="button"
+                            disabled={busy}
+                            aria-label={`Delete bucket ${b.name}`}
+                            onClick={() => setDeleting({ account: a.account_id, bucket: b })}
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      ) : null}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           ) : null}
         </div>
       ))}

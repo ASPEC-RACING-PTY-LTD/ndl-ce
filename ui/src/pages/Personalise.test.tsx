@@ -62,14 +62,13 @@ afterEach(() => {
 });
 
 describe("Network hub", () => {
-  it("shows Cloudflare, Caddy and Nginx tabs only when they are on", async () => {
+  it("shows Cloudflare, Caddy and Nginx sections only when they are on", async () => {
     mockApi({ ...base({ cloudflare: false, caddy: true, nginx: false }), "/api/v1/proxies/caddy": { status: 200, body: { instances: [], machines: [] } } });
     window.history.replaceState({}, "", "/network");
-    render(<App />);
-    const tabs = await screen.findByRole("group", { name: /network sections/i });
-    expect(await within(tabs).findByRole("button", { name: "Caddy" })).toBeVisible();
-    expect(within(tabs).queryByRole("button", { name: "Cloudflare" })).toBeNull();
-    expect(within(tabs).queryByRole("button", { name: "Nginx" })).toBeNull();
+    const { container } = render(<App />);
+    await waitFor(() => expect(container.querySelector("#caddy")).not.toBeNull());
+    expect(container.querySelector("#cloudflare")).toBeNull();
+    expect(container.querySelector("#nginx")).toBeNull();
     // Cloudflare is no longer its own sidebar entry.
     expect(screen.queryByRole("link", { name: /^cloudflare$/i })).toBeNull();
   });
@@ -182,7 +181,7 @@ describe("Sidebar", () => {
     // Keyboard: Alt+ArrowDown moves it one place down.
     fireEvent.keyDown(within(nav).getByRole("link", { name: "Files" }), { key: "ArrowDown", altKey: true });
     await waitFor(() => expect(names().indexOf("Files")).toBe(names().indexOf("Workloads") + 1));
-    await waitFor(() => expect(saved.some((b) => b.includes('"nav.order"'))).toBe(true), { timeout: 3000 });
+    await waitFor(() => expect(saved.some((b) => b.includes('"nav.order.v2"'))).toBe(true), { timeout: 3000 });
   });
 
   it("switches to light mode from the account popup and previews themes", async () => {

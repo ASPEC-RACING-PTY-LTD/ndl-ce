@@ -3,13 +3,14 @@ import { networkRoute } from "./NetworkHubPage";
 import { hostNICs } from "./NetworkPage";
 
 describe("network area", () => {
-  it("opens Edge forwarding, DDoS Protection and Cluster from their old addresses", () => {
-    expect(networkRoute("/network")).toEqual({ tab: "network" });
-    expect(networkRoute("/network/edge")).toEqual({ tab: "network", section: "edge" });
-    expect(networkRoute("/network/ddos")).toEqual({ tab: "network", section: "ddos" });
-    expect(networkRoute("/settings/cluster")).toEqual({ tab: "cluster" });
-    expect(networkRoute("/network/cluster")).toEqual({ tab: "cluster" });
-    expect(networkRoute("/network/cloudflare")).toEqual({ tab: "cloudflare" });
+  it("opens Edge forwarding, DDoS Protection and Cloudflare from their old addresses, and sends Cluster to Node", () => {
+    expect(networkRoute("/network")).toEqual({});
+    expect(networkRoute("/network/edge")).toEqual({ section: "edge" });
+    expect(networkRoute("/network/ddos")).toEqual({ section: "ddos" });
+    expect(networkRoute("/settings/cluster")).toEqual({ moved: "/node#cluster" });
+    expect(networkRoute("/network/cluster")).toEqual({ moved: "/node#cluster" });
+    expect(networkRoute("/network/cloudflare")).toEqual({ section: "cloudflare" });
+    expect(networkRoute("/cloudflare")).toEqual({ section: "cloudflare" });
     expect(networkRoute("/network/nope")).toBeNull();
     expect(networkRoute("/storage")).toBeNull();
   });

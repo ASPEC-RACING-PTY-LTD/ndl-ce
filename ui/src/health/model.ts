@@ -148,7 +148,7 @@ export function useHostScope(): ScopeHealth | null {
   }
   const status = q.data?.status;
   if (!status || typeof status !== "object") {
-    return { id: "host", label: "Host", href: "/storage/manage", tone: "unknown", value: q.error ? "Unavailable" : "Checking", detail: q.error ?? "Reading host disk" };
+    return { id: "host", label: "Host", href: "/storage", tone: "unknown", value: q.error ? "Unavailable" : "Checking", detail: q.error ?? "Reading host disk" };
   }
   const fs = status.filesystems ?? [];
   const full = fs.reduce((m, f) => (f.used_percent > (m?.used_percent ?? -1) ? f : m), fs[0]);
@@ -158,7 +158,7 @@ export function useHostScope(): ScopeHealth | null {
   return {
     id: "host",
     label: "Host",
-    href: "/storage/manage",
+    href: "/storage",
     tone,
     value: `Disk ${pct}`,
     detail: level === "ok" ? "Host filesystems have room" : `Host disk space is ${level}`,

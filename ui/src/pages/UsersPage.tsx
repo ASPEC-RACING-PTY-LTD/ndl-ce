@@ -26,7 +26,6 @@ import { Field } from "../components/Field";
 import { SelectField } from "../components/form/SelectField";
 import { Dialog } from "../ui/Dialog";
 import { UserDetailDialog } from "../components/UserDetailDialog";
-import { TrustedProxiesPanel } from "../components/TrustedProxiesPanel";
 
 type ConfirmKind = "delete" | "disable" | "reset" | "sessions" | "tokens" | "mfa" | null;
 
@@ -437,7 +436,6 @@ export function UsersPage() {
           {total} account{total === 1 ? "" : "s"}. Click a row for details and every action.
         </p>
       </div>
-      {canSecurity ? <TrustedProxiesPanel /> : null}
       <UserDetailDialog
         user={detail}
         onClose={() => setDetail(null)}

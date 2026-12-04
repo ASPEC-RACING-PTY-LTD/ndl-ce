@@ -207,7 +207,7 @@ describe("App", () => {
     expect(home?.querySelector("img.brand-logo-sidebar")).toHaveAttribute("src", "/logo.png");
     expect(await screen.findByText(/debian gnu\/linux 13/i)).toBeVisible();
     expect(screen.getByText(/none detected/i)).toBeVisible();
-    expect(screen.getAllByText(/collecting data/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/collecting|not reported/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/^CE$/)).toBeVisible();
     expect(screen.getByRole("navigation", { name: /appliance/i })).toBeVisible();
     expect(screen.getByRole("link", { name: /^workloads$/i })).toBeVisible();
@@ -223,7 +223,9 @@ describe("App", () => {
     expect(screen.queryByText(/ci works/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/21 workloads/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/12 running/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/no usable storage pool yet/i)).toBeVisible();
+    // Setup hints live in the header bell's Attention list, not on the page.
+    fireEvent.click(screen.getByRole("button", { name: /notifications/i }));
+    expect(await screen.findByText(/no usable storage pool yet/i)).toBeVisible();
 
     const text = container.textContent ?? "";
     expect(text).not.toMatch(/192\.168\./);

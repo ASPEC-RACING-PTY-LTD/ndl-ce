@@ -686,7 +686,7 @@ export function CloudflarePage() {
         </div>
       ) : null}
       {!noAccounts ? (
-        <div className="toolbar">
+        <div className="toolbar cf-toolbar">
           <div className="toolbar-group">
             <label className="search-field">
               <input className="field-input" type="search" value={query} placeholder="Search" aria-label="Search Cloudflare" onChange={(e) => setQuery(e.target.value)} />
@@ -701,17 +701,17 @@ export function CloudflarePage() {
                 ))}
               </select>
             ) : null}
-            {canManage ? (
-              <>
-                <button className="btn btn-sm btn-primary" type="button" onClick={() => setRouteDialog({ route: null })}>
-                  Add hostname
-                </button>
-                <button className="btn btn-sm btn-secondary" type="button" onClick={() => setTunnelDialog(true)}>
-                  New tunnel
-                </button>
-              </>
-            ) : null}
           </div>
+          {canManage ? (
+            <div className="toolbar-group cf-create">
+              <button className="btn btn-sm btn-secondary" type="button" onClick={() => setTunnelDialog(true)}>
+                New tunnel
+              </button>
+              <button className="btn btn-sm btn-primary" type="button" onClick={() => setRouteDialog({ route: null })}>
+                Add hostname
+              </button>
+            </div>
+          ) : null}
           {canManage && selectedRoutes.length > 0 ? (
             <div className="toolbar-group">
               <span className="meta">{selectedRoutes.length} selected</span>

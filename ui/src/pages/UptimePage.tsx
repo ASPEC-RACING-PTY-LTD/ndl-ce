@@ -21,7 +21,7 @@ import { JsonScriptModal } from "../components/JsonScriptModal";
 import { StatusBadge } from "../components/StatusBadge";
 import type { DockerContainer, DockerMachine } from "../generated/openapi";
 import { discoverMonitors, type UptimeCandidate } from "../uptime/discover";
-import { formatWhen } from "../format";
+import { formatRelative, formatWhen } from "../format";
 import { Dialog } from "../ui/Dialog";
 import { Segmented } from "../ui/Segmented";
 import { ColumnEditor, SortHeader, useTablePrefs, type TableColumn } from "../ui/tablePrefs";
@@ -643,7 +643,7 @@ export function UptimeSites({
           </td>
         );
       case "checked":
-        return <td key={id}>{m.last_check_at ? formatWhen(m.last_check_at) : "Not yet"}</td>;
+        return <td key={id} title={m.last_check_at ? formatWhen(m.last_check_at) : undefined}>{m.last_check_at ? formatRelative(m.last_check_at) : "Not yet"}</td>;
       case "history":
         return (
           <td key={id}>

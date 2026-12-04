@@ -115,7 +115,7 @@ describe("a person whose only access is an item grant", () => {
     expect(within(sidebar).getByRole("link", { name: "Terminal" })).toBeVisible();
     expect(within(sidebar).queryByRole("link", { name: "Dashboard" })).not.toBeInTheDocument();
     expect(within(sidebar).queryByRole("link", { name: "Files" })).not.toBeInTheDocument();
-    expect(within(sidebar).queryByRole("link", { name: "Administration" })).not.toBeInTheDocument();
+    expect(within(sidebar).queryByRole("link", { name: "Overview" })).not.toBeInTheDocument();
   });
 
   it("lands on their workloads instead of the Dashboard", async () => {
@@ -146,6 +146,6 @@ describe("an admin on the same workload page", () => {
     const sidebar = screen.getByRole("navigation", { name: "Appliance" });
     expect(within(sidebar).getByRole("link", { name: "Dashboard" })).toBeVisible();
     expect(within(sidebar).getByRole("link", { name: "Files" })).toBeVisible();
-    expect(within(sidebar).getByRole("link", { name: "Administration" })).toBeVisible();
+    expect(within(sidebar).getByRole("link", { name: "Overview" })).toBeVisible();
   });
 });

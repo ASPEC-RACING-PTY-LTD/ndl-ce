@@ -121,8 +121,8 @@ describe("Storage manager", () => {
       },
     });
     window.history.replaceState({}, "", "/storage/manage");
-    render(<App />);
-    expect(await screen.findByRole("group", { name: /storage sections/i })).toBeVisible();
+    const { container } = render(<App />);
+    await waitFor(() => expect(container.querySelector("#manage")).not.toBeNull());
     fireEvent.click(await screen.findByRole("button", { name: /^scan$/i }));
     const table = await screen.findByRole("table", { name: /folder contents/i });
     expect(within(table).getByText(/the disk of system-container vaultdock/i)).toBeVisible();

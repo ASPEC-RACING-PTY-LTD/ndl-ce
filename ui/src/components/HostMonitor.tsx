@@ -1,8 +1,6 @@
-import { useState, type ReactNode } from "react";
-import { getNodeMetrics } from "../api/client";
+import type { ReactNode } from "react";
 import type { MetricSeries, MetricsResponse } from "../api/phase2";
 import { formatBytes, formatPercent, honestStatus } from "../format";
-import { useQuery } from "../query";
 import { Segmented } from "../ui/Segmented";
 import { TimeChart, toPoints, toRate, type TimePoint } from "./TimeChart";
 
@@ -54,25 +52,24 @@ function avg(points: TimePoint[]): number | undefined {
   return points.length ? points.reduce((n, p) => n + p.v, 0) / points.length : undefined;
 }
 
-function Panel({
-  title,
-  now,
-  sub,
-  children,
-}: {
-  title: string;
-  now: string;
-  sub?: string;
-  children: ReactNode;
-}) {
+function Panel({ title, now, stats, children }: { title: string; now: string; stats?: [string, string][]; children: ReactNode }) {
   return (
     <section className="monitor-panel" aria-label={title}>
       <div className="monitor-head">
-        <h2>{title}</h2>
+        <h3>{title}</h3>
         <p className="monitor-value">{now}</p>
       </div>
-      {sub ? <p className="monitor-sub">{sub}</p> : null}
       {children}
+      {stats && stats.length ? (
+        <dl className="monitor-stats">
+          {stats.map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
     </section>
   );
 }
@@ -85,17 +82,48 @@ function Empty({ status }: { status?: string }) {
   );
 }
 
+function sum(points: TimePoint[]): number {
+  // Points are per-second rates; each covers the gap to the one before it.
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    total += points[i].v * Math.max(0, (points[i].t - points[i - 1].t) / 1000);
+  }
+  return total;
+}
+
+/** hostNow reads the newest CPU and memory figures from a metrics response. */
+export function hostNow(m: MetricsResponse | null | undefined, memoryFallback?: number) {
+  const cpu = find(m, "cpu.busy_ratio");
+  const mem = find(m, "memory.used_bytes");
+  const cpuPts = usable(cpu) ? toPoints(cpu.points) : [];
+  const memPts = usable(mem) ? toPoints(mem.points) : [];
+  const memTotal = last(toPoints(find(m, "memory.total_bytes")?.points ?? [])) ?? memoryFallback;
+  return { cpu: last(cpuPts), mem: last(memPts), memTotal };
+}
+
+export type HostInfo = { cores?: number; threads?: number; model?: string };
+
 /**
  * HostMonitor charts the host's CPU, memory, network and disk activity over
- * a chosen window, read from the node's own metrics.
+ * a chosen window. The caller reads the metrics once, so the figures here
+ * match the summary above them.
  */
-export function HostMonitor({ nodeId, memoryTotal, initialRange = "60" }: { nodeId: string; memoryTotal?: number; initialRange?: MonitorRange }) {
-  const [range, setRange] = useState<MonitorRange>(initialRange);
-  const minutes = Number(range);
-  const q = useQuery(`node-metrics:${nodeId}:${range}`, () => getNodeMetrics(nodeId, { minutes }), minutes <= 60 ? 15000 : 60000);
-  const m = q.data;
+export function HostMonitor({
+  metrics: m,
+  error,
+  range,
+  onRange,
+  memoryTotal,
+  info,
+}: {
+  metrics: MetricsResponse | null | undefined;
+  error?: string | null;
+  range: MonitorRange;
+  onRange: (r: MonitorRange) => void;
+  memoryTotal?: number;
+  info?: HostInfo;
+}) {
   const overall = m?.status;
-
   const cpu = find(m, "cpu.busy_ratio");
   const mem = find(m, "memory.used_bytes");
   const memTotal = last(toPoints(find(m, "memory.total_bytes")?.points ?? [])) ?? memoryTotal;
@@ -117,25 +145,43 @@ export function HostMonitor({ nodeId, memoryTotal, initialRange = "60" }: { node
   const label = MONITOR_RANGES.find((r) => r.id === range)?.label ?? "";
   const notReady = !m || overall === "stale" || overall === "unavailable";
   const fmtPct = (v?: number) => (v == null ? "—" : formatPercent(v));
+  const fmtB = (v?: number) => (v == null ? "—" : formatBytes(v));
+  const fmtR = (v?: number) => (v == null ? "—" : rate(v));
+  const fmtMs = (v?: number) => (v == null ? "—" : ms(v));
+  const memLast = last(memPts);
 
   return (
     <div className="host-monitor">
-      <div className="section-head">
-        <h2>Host activity</h2>
-        <div className="toolbar-group">
-          {m && overall !== "available" ? <span className="muted">{honestStatus(overall)}</span> : null}
-          <Segmented<MonitorRange> ariaLabel="Time range" value={range} onChange={setRange} options={MONITOR_RANGES.map((r) => ({ id: r.id, label: r.label }))} />
-        </div>
+      <div className="monitor-bar">
+        <span className="muted">
+          {m && overall !== "available" ? `${honestStatus(overall)} · ` : ""}
+          Over the last {label}
+        </span>
+        <Segmented<MonitorRange> ariaLabel="Time range" value={range} onChange={onRange} options={MONITOR_RANGES.map((r) => ({ id: r.id, label: r.label }))} />
       </div>
-      {q.error && !m ? <p className="banner banner-error">Metrics could not be read: {q.error}</p> : null}
+      {error && !m ? <p className="banner banner-error">Metrics could not be read: {error}</p> : null}
       <div className="monitor-grid">
-        <Panel title="CPU" now={fmtPct(last(cpuPts))} sub={cpuPts.length ? `avg ${fmtPct(avg(cpuPts))} · peak ${fmtPct(peak(cpuPts))} · ${label}` : undefined}>
+        <Panel
+          title="CPU"
+          now={fmtPct(last(cpuPts))}
+          stats={[
+            ["Average", fmtPct(avg(cpuPts))],
+            ["Peak", fmtPct(peak(cpuPts))],
+            ["Cores", info?.cores ? `${info.cores} · ${info.threads ?? "?"} threads` : "—"],
+            ...(info?.model ? ([["Model", info.model]] as [string, string][]) : []),
+          ]}
+        >
           {notReady || cpuPts.length < 2 ? <Empty status={overall} /> : <TimeChart label={`CPU busy over ${label}`} series={[{ id: "cpu", label: "Busy", points: cpuPts }]} format={(v) => formatPercent(v)} axisFormat={(v) => `${Math.round(v * 100)}%`} min={0} max={1} />}
         </Panel>
         <Panel
           title="Memory"
-          now={last(memPts) != null ? `${formatBytes(last(memPts))}${memTotal ? ` / ${formatBytes(memTotal)}` : ""}` : "—"}
-          sub={memPts.length ? `peak ${formatBytes(peak(memPts))}${memTotal ? ` · ${formatPercent((last(memPts) ?? 0) / memTotal)} in use` : ""}` : undefined}
+          now={memLast != null ? `${formatBytes(memLast)}${memTotal ? ` / ${formatBytes(memTotal)}` : ""}` : "—"}
+          stats={[
+            ["In use", memLast != null && memTotal ? formatPercent(memLast / memTotal) : "—"],
+            ["Average", fmtB(avg(memPts))],
+            ["Peak", fmtB(peak(memPts))],
+            ["Free", memLast != null && memTotal ? formatBytes(Math.max(memTotal - memLast, 0)) : "—"],
+          ]}
         >
           {notReady || memPts.length < 2 ? (
             <Empty status={overall} />
@@ -143,7 +189,16 @@ export function HostMonitor({ nodeId, memoryTotal, initialRange = "60" }: { node
             <TimeChart label={`Memory used over ${label}`} series={[{ id: "mem", label: "Used", points: memPts, color: "var(--chart-2)" }]} format={(v) => formatBytes(v)} min={0} max={memTotal} binary />
           )}
         </Panel>
-        <Panel title="Network" now={rxPts.length ? `↓ ${rate(last(rxPts) ?? 0)}  ↑ ${rate(last(txPts) ?? 0)}` : "—"} sub={rxPts.length ? `peak ↓ ${rate(peak(rxPts) ?? 0)} · ↑ ${rate(peak(txPts) ?? 0)}` : undefined}>
+        <Panel
+          title="Network"
+          now={rxPts.length ? `↓ ${rate(last(rxPts) ?? 0)}  ↑ ${rate(last(txPts) ?? 0)}` : "—"}
+          stats={[
+            ["Peak in", fmtR(peak(rxPts))],
+            ["Peak out", fmtR(peak(txPts))],
+            ["Received", rxPts.length ? formatBytes(sum(rxPts)) : "—"],
+            ["Sent", txPts.length ? formatBytes(sum(txPts)) : "—"],
+          ]}
+        >
           {notReady || rxPts.length < 2 ? (
             <Empty status={overall} />
           ) : (
@@ -164,7 +219,12 @@ export function HostMonitor({ nodeId, memoryTotal, initialRange = "60" }: { node
         <Panel
           title="Disk I/O"
           now={rdPts.length ? `R ${rate(last(rdPts) ?? 0)}  W ${rate(last(wrPts) ?? 0)}` : "—"}
-          sub={rlPts.length ? `latency read ${ms(last(rlPts) ?? 0)} · write ${ms(last(wlPts) ?? 0)}` : undefined}
+          stats={[
+            ["Peak read", fmtR(peak(rdPts))],
+            ["Peak write", fmtR(peak(wrPts))],
+            ["Read latency", fmtMs(last(rlPts))],
+            ["Write latency", fmtMs(last(wlPts))],
+          ]}
         >
           {notReady || rdPts.length < 2 ? (
             <Empty status={overall} />

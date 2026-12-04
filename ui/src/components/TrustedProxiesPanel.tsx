@@ -77,20 +77,37 @@ export function TrustedProxiesPanel() {
           {data.detected.length === 0 ? (
             <p className="muted">Nothing detected. Turn on Cloudflare, Caddy or Nginx under Add Features if one is in front of ndl-ce.</p>
           ) : (
-            <ul className="plain-list">
-              {data.detected.map((d) => (
-                <li key={d.id} className="inline-actions">
-                  <label className="check-row">
-                    <input
-                      type="checkbox"
-                      checked={!off.includes(d.id)}
-                      onChange={(e) => setOff((cur) => (e.target.checked ? cur.filter((x) => x !== d.id) : [...cur, d.id]))}
-                    />{" "}
-                    <code>{d.cidr}</code> · {d.source} · {d.kind === "cloudflared" ? "CF-Connecting-IP" : "X-Forwarded-For"}
-                  </label>
-                </li>
-              ))}
-            </ul>
+            <div className="table-wrap proxy-table-wrap">
+              <table className="table table-compact proxy-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Trust</th>
+                    <th scope="col">Address</th>
+                    <th scope="col">Source</th>
+                    <th scope="col">Header</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.detected.map((d) => (
+                    <tr key={d.id}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          aria-label={`Trust ${d.cidr}`}
+                          checked={!off.includes(d.id)}
+                          onChange={(e) => setOff((cur) => (e.target.checked ? cur.filter((x) => x !== d.id) : [...cur, d.id]))}
+                        />
+                      </td>
+                      <td>
+                        <code>{d.cidr}</code>
+                      </td>
+                      <td>{(d.source ?? "").replace(/^Cloudflare tunnel (in|on) /, "")}</td>
+                      <td className="muted">{d.kind === "cloudflared" ? "CF-Connecting-IP" : "X-Forwarded-For"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
           <h3>Added by an admin</h3>
           {manual.length ? (

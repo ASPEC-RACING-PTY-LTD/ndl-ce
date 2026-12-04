@@ -43,15 +43,8 @@ export function modernNav(instance: Section[], admin: Section[], show: ModernNav
   const on = (k: keyof ModernNavShow) => show[k] !== false;
   const groups: NavGroup[] = [];
 
-  const overview: NavModule[] = [];
   if (on("dashboard")) {
-    overview.push({ id: "dashboard", href: "/", label: "Dashboard", group: "Overview", match: (p) => p === "/" });
-  }
-  if (admin.length > 0) {
-    overview.push({ id: "admin", href: "/admin", label: "Administration", group: "Overview", match: (p) => p === "/admin" });
-  }
-  if (overview.length) {
-    groups.push({ label: "Overview", items: overview });
+    groups.push({ label: "Overview", items: [{ id: "dashboard", href: "/", label: "Dashboard", group: "Overview", match: (p) => p === "/" }] });
   }
 
   const compute: NavModule[] = instance.flatMap((s) => flatten(s, "Compute"));
@@ -75,9 +68,13 @@ export function modernNav(instance: Section[], admin: Section[], show: ModernNav
     groups.push({ label: "Operations", items: flatten(ops, "Operations") });
   }
   const manage: NavModule[] = [];
+  if (admin.length > 0) {
+    manage.push({ id: "admin", href: "/admin", label: "Overview", group: "Administration", match: (p) => p === "/admin" });
+  }
   const iam = byId.get("iam");
   if (iam) {
-    manage.push(...flatten(iam, "Administration"));
+    // IAM is only a heading: its pages are listed, not a page of its own.
+    manage.push(...(iam.children ?? []).map((c) => entry(c, "Administration")));
   }
   const system = byId.get("system");
   if (system) {
@@ -91,7 +88,30 @@ export function modernNav(instance: Section[], admin: Section[], show: ModernNav
   if (ai) {
     groups.push({ label: "Intelligence", items: flatten(ai, "Intelligence") });
   }
-  return groups;
+  return groups.map((g) => ({ ...g, items: byDefaultOrder(g.label, g.items) }));
+}
+
+/** The default order of each group's entries; a person's own order (Shell) overrides it. */
+export const DEFAULT_NAV_ORDER: Record<string, string[]> = {
+  Compute: ["terminal", "workloads", "files", "game-servers", "vms", "oci", "templates", "components", "registries"],
+  Infrastructure: ["node", "storage", "network", "claude-agent", "docker", "codehold", "databases"],
+  Operations: ["backups", "events", "alerts", "import-export", "automation"],
+  Administration: ["admin", "users", "access", "api-access", "helix", "system"],
+};
+
+function byDefaultOrder(group: string, items: NavModule[]): NavModule[] {
+  const order = DEFAULT_NAV_ORDER[group];
+  if (!order) {
+    return items;
+  }
+  const rank = (id: string) => {
+    const i = order.indexOf(id);
+    return i < 0 ? order.length : i;
+  };
+  return items
+    .map((m, i) => ({ m, i }))
+    .sort((a, b) => rank(a.m.id) - rank(b.m.id) || a.i - b.i)
+    .map((x) => x.m);
 }
 
 /**

@@ -1,13 +1,14 @@
-import { navigate } from "../router";
-import { StorageManagePage, StorageTabs, type StorageTab } from "./StorageManagePage";
+import { useEffect } from "react";
 import { StoragePage } from "./StoragePage";
 
-/** StorageHubPage holds Storage and Manage under one sidebar entry, switched at the top. */
-export function StorageHubPage({ tab }: { tab: StorageTab }) {
-  return (
-    <section className="page page-wide">
-      <StorageTabs tab={tab} onChange={(t) => navigate(t === "manage" ? "/storage/manage" : "/storage")} />
-      {tab === "storage" ? <StoragePage /> : <StorageManagePage />}
-    </section>
-  );
+/** StorageHubPage is the Storage page; the old Manage address scrolls to its space finder. */
+export function StorageHubPage({ tab }: { tab: "storage" | "manage" }) {
+  useEffect(() => {
+    if (tab !== "manage") {
+      return;
+    }
+    const timer = setTimeout(() => document.getElementById("manage")?.scrollIntoView({ block: "start" }), 400);
+    return () => clearTimeout(timer);
+  }, [tab]);
+  return <StoragePage />;
 }
