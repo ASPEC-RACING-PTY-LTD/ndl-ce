@@ -98,7 +98,7 @@ export type HostTile = {
  * the figure shown in the strip, and the chart and extra figures that open
  * under it. Nothing is repeated between the two.
  */
-export function hostTiles(m: MetricsResponse | null | undefined, range: MonitorRange, memoryTotal?: number, loading?: boolean): HostTile[] {
+export function hostTiles(m: MetricsResponse | null | undefined, range: MonitorRange, memoryTotal?: number, loading?: boolean, height = 160): HostTile[] {
   const overall = m?.status;
   const cpu = find(m, "cpu.busy_ratio");
   const mem = find(m, "memory.used_bytes");
@@ -145,7 +145,7 @@ export function hostTiles(m: MetricsResponse | null | undefined, range: MonitorR
         notReady || cpuPts.length < 2 ? (
           <Empty status={overall} />
         ) : (
-          <TimeChart label={`CPU busy over ${label}`} series={[{ id: "cpu", label: "Busy", points: cpuPts }]} format={(v) => formatPercent(v)} axisFormat={(v) => `${Math.round(v * 100)}%`} min={0} max={1} />
+          <TimeChart height={height} label={`CPU busy over ${label}`} series={[{ id: "cpu", label: "Busy", points: cpuPts, color: "var(--viz-cyan)" }]} format={(v) => formatPercent(v)} axisFormat={(v) => `${Math.round(v * 100)}%`} min={0} max={1} />
         ),
     },
     {
@@ -164,7 +164,7 @@ export function hostTiles(m: MetricsResponse | null | undefined, range: MonitorR
         notReady || memPts.length < 2 ? (
           <Empty status={overall} />
         ) : (
-          <TimeChart label={`Memory used over ${label}`} series={[{ id: "mem", label: "Used", points: memPts, color: "var(--chart-2)" }]} format={(v) => formatBytes(v)} min={0} max={memTotal} binary />
+          <TimeChart height={height} label={`Memory used over ${label}`} series={[{ id: "mem", label: "Used", points: memPts, color: "var(--viz-violet)" }]} format={(v) => formatBytes(v)} min={0} max={memTotal} binary />
         ),
     },
     {
@@ -186,17 +186,18 @@ export function hostTiles(m: MetricsResponse | null | undefined, range: MonitorR
         ) : (
           <>
             <TimeChart
+              height={height}
               label={`Network throughput over ${label}`}
               area={false}
               series={[
-                { id: "rx", label: "Received", points: rxPts, color: "var(--chart-1)" },
-                { id: "tx", label: "Sent", points: txPts, color: "var(--chart-3)" },
+                { id: "rx", label: "Received", points: rxPts, color: "var(--viz-cyan)" },
+                { id: "tx", label: "Sent", points: txPts, color: "var(--viz-violet)" },
               ]}
               format={rate}
               min={0}
               binary
             />
-            <Legend items={[["Received", "var(--chart-1)"], ["Sent", "var(--chart-3)"]]} />
+            <Legend items={[["Received", "var(--viz-cyan)"], ["Sent", "var(--viz-violet)"]]} />
           </>
         ),
     },
@@ -219,17 +220,18 @@ export function hostTiles(m: MetricsResponse | null | undefined, range: MonitorR
         ) : (
           <>
             <TimeChart
+              height={height}
               label={`Disk throughput over ${label}`}
               area={false}
               series={[
-                { id: "rd", label: "Read", points: rdPts, color: "var(--chart-2)" },
-                { id: "wr", label: "Write", points: wrPts, color: "var(--chart-4)" },
+                { id: "rd", label: "Read", points: rdPts, color: "var(--viz-cyan)" },
+                { id: "wr", label: "Write", points: wrPts, color: "var(--viz-violet)" },
               ]}
               format={rate}
               min={0}
               binary
             />
-            <Legend items={[["Read", "var(--chart-2)"], ["Write", "var(--chart-4)"]]} />
+            <Legend items={[["Read", "var(--viz-cyan)"], ["Write", "var(--viz-violet)"]]} />
           </>
         ),
     },

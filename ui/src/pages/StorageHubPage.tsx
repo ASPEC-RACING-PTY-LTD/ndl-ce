@@ -7,7 +7,7 @@ export function StorageHubPage({ tab }: { tab: "storage" | "manage" }) {
     if (tab !== "manage") {
       return;
     }
-    const timer = setTimeout(() => document.getElementById("manage")?.scrollIntoView({ block: "start" }), 400);
+    const timer = setTimeout(() => document.getElementById("manage")?.scrollIntoView?.({ block: "start" }), 400);
     return () => clearTimeout(timer);
   }, [tab]);
   return <StoragePage />;

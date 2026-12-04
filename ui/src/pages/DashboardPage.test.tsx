@@ -54,7 +54,7 @@ describe("Dashboard activity details", () => {
             {
               id: "evt-9",
               type: "migration.failed",
-              created_at: "2026-09-08T01:00:00Z",
+              created_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
               payload: { workload_id: "wl-1", job_id: "job-2", error: "archive missing" },
             },
           ],

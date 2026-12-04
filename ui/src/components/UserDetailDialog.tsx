@@ -293,7 +293,7 @@ export function UserDetailDialog({
                   className="linkish"
                   onClick={() => {
                     onClose();
-                    setTimeout(() => document.getElementById("item-access")?.scrollIntoView({ block: "start" }), 50);
+                    setTimeout(() => document.getElementById("item-access")?.scrollIntoView?.({ block: "start" }), 50);
                   }}
                 >
                   Manage direct permissions

@@ -49,21 +49,26 @@ export function KpiTile({
     <article className={"summary-card kpi-tile" + (tone ? ` is-${tone}` : "") + (className ? ` ${className}` : "")}>
       <div className="kpi-head">
         <span className="kpi-icon" aria-hidden="true">
-          <Icon name={icon} size={16} />
+          <Icon name={icon} size={22} />
         </span>
         <span className="label">{label}</span>
       </div>
-      <div className="kpi-figures">
-        <span className="value">{value}</span>
-        {meta ? <span className="meta">{meta}</span> : null}
+      <div className="kpi-body">
+        <div className="kpi-figures">
+          <span className="value">{value}</span>
+          {meta && pct == null ? <span className="meta">{meta}</span> : null}
+        </div>
+        {spark && spark.length > 1 && pct == null ? <Sparkline values={spark} max={sparkMax} /> : null}
       </div>
-      {spark && spark.length > 1 && pct == null ? <Sparkline values={spark} max={sparkMax} /> : null}
       {pct != null ? (
-        <div className="kpi-bar" role="presentation">
+        <div className="kpi-meter">
+          <div className="kpi-meter-row">
+            {meta ? <span className="meta">{meta}</span> : <span />}
+            <span className="kpi-bar-label">{Math.round(pct * 100)}%</span>
+          </div>
           <span className="kpi-bar-track">
             <span className={"kpi-bar-fill" + (pct >= 0.9 ? " is-bad" : pct >= 0.8 ? " is-warn" : "")} style={{ width: `${(pct * 100).toFixed(1)}%` }} />
           </span>
-          <span className="kpi-bar-label">{Math.round(pct * 100)}%</span>
         </div>
       ) : null}
       {children}

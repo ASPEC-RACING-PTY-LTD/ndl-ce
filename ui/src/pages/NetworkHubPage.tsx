@@ -47,7 +47,7 @@ export function NetworkHubPage({ section }: { section?: NetworkSection }) {
       return;
     }
     // Wait for the section to render before scrolling to it.
-    const timer = setTimeout(() => document.getElementById(section)?.scrollIntoView({ block: "start" }), 300);
+    const timer = setTimeout(() => document.getElementById(section)?.scrollIntoView?.({ block: "start" }), 300);
     return () => clearTimeout(timer);
   }, [section]);
 

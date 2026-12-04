@@ -1,0 +1,1031 @@
+/*
+ * Reference look: deep navy surfaces, violet and cyan highlights, larger
+ * type and roomier cards. Loaded after flair.css so it has the last word on
+ * paint and sizing; Terminal and Files keep their own layout.
+ */
+@scope (:root) {
+  :scope {
+    --fs-xs: 0.75rem;
+    --fs-sm: 0.8125rem;
+    --fs-base: 0.875rem;
+    --fs-md: 0.9375rem;
+    --fs-lg: 1.0625rem;
+    --fs-xl: 1.25rem;
+    --fs-kpi: 1.75rem;
+    --control-h: 2.125rem;
+    --control-h-sm: 1.75rem;
+    --row-h: 2.25rem;
+    --header-h: 3.25rem;
+    --sidebar-w: 15.25rem;
+    --gutter: 1.5rem;
+    --radius: 8px;
+    --radius-sm: 6px;
+    --radius-lg: 12px;
+    --viz-cyan: oklch(0.84 0.14 200);
+    --viz-violet: oklch(0.66 0.2 288);
+    --viz-blue: oklch(0.7 0.15 255);
+    --viz-green: oklch(0.8 0.17 155);
+    --card-line: oklch(0.31 0.06 275 / 0.75);
+    --card-bg: linear-gradient(180deg, oklch(0.215 0.035 268), oklch(0.195 0.03 265));
+    --pill-active: oklch(0.33 0.1 280);
+  }
+
+  /* Dark surfaces: navy rather than grey. Light mode keeps its own tokens. */
+  :scope[data-mode="dark"] {
+    --bg-chrome: oklch(0.155 0.025 275);
+    --bg-canvas: oklch(0.165 0.03 262);
+    --bg-surface: oklch(0.205 0.035 264);
+    --bg-subtle: oklch(0.185 0.03 264);
+    --bg-elevated: oklch(0.235 0.04 266);
+    --bg-hover: oklch(0.255 0.045 270);
+    --bg-active: oklch(0.29 0.05 272);
+    --bg-inset: oklch(0.15 0.025 265);
+    --line: oklch(0.3 0.045 272);
+    --line-soft: oklch(0.255 0.04 270);
+    --line-strong: oklch(0.38 0.05 272);
+    --fg-secondary: oklch(0.8 0.025 268);
+    --fg-tertiary: oklch(0.66 0.03 268);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :scope:not([data-mode="light"]) {
+      --bg-chrome: oklch(0.155 0.025 275);
+      --bg-canvas: oklch(0.165 0.03 262);
+      --bg-surface: oklch(0.205 0.035 264);
+      --bg-subtle: oklch(0.185 0.03 264);
+      --bg-elevated: oklch(0.235 0.04 266);
+      --bg-hover: oklch(0.255 0.045 270);
+      --bg-active: oklch(0.29 0.05 272);
+      --bg-inset: oklch(0.15 0.025 265);
+      --line: oklch(0.3 0.045 272);
+      --line-soft: oklch(0.255 0.04 270);
+      --line-strong: oklch(0.38 0.05 272);
+      --fg-secondary: oklch(0.8 0.025 268);
+      --fg-tertiary: oklch(0.66 0.03 268);
+    }
+  }
+
+  @media (prefers-color-scheme: light) {
+    :scope:not([data-mode="dark"]) {
+      --card-bg: var(--bg-surface);
+      --card-line: var(--line);
+      --pill-active: oklch(0.9 0.06 280);
+    }
+  }
+
+  :scope[data-mode="light"] {
+    --card-bg: var(--bg-surface);
+    --card-line: var(--line);
+    --pill-active: oklch(0.9 0.06 280);
+  }
+
+  body {
+    font-size: var(--fs-base);
+  }
+
+  /* ---------- Shell ---------- */
+  .shell-main {
+    background:
+      radial-gradient(70rem 18rem at 60% -9rem, oklch(0.55 0.2 285 / 0.16), transparent 70%),
+      radial-gradient(40rem 16rem at 95% -6rem, oklch(0.6 0.16 245 / 0.14), transparent 70%),
+      var(--bg-canvas);
+  }
+
+  .sidebar {
+    background: var(--bg-chrome);
+    border-right: 1px solid var(--line-soft);
+  }
+
+  .sidebar-nav {
+    gap: 0;
+    padding: var(--space-3) var(--space-3) var(--space-4);
+  }
+
+  .nav-group + .nav-group {
+    margin-top: var(--space-3);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--line-soft);
+  }
+
+  /* The first group (Dashboard) needs no heading. */
+  .sidebar-nav:not(.is-admin) > .nav-group:first-child > .nav-group-label {
+    display: none;
+  }
+
+  button.nav-group-label,
+  .nav-group-label {
+    height: 1.75rem;
+    padding: 0 var(--space-2);
+    color: var(--fg-tertiary);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+  }
+
+  .nav-group-items {
+    gap: 2px;
+  }
+
+  .nav-link {
+    gap: 0.75rem;
+    height: 1.9rem;
+    padding: 0 0.75rem;
+    border-radius: var(--radius);
+    color: var(--fg-secondary);
+    font-size: var(--fs-base);
+    font-weight: 500;
+  }
+
+  .nav-link .icon {
+    width: 18px;
+    height: 18px;
+    color: var(--fg-secondary);
+  }
+
+  .nav-link[aria-current="page"] {
+    background: var(--pill-active);
+    color: var(--fg-primary);
+    box-shadow: none;
+    font-weight: 600;
+  }
+
+  .nav-link[aria-current="page"]::before {
+    display: none;
+  }
+
+  .nav-link[aria-current="page"] .icon {
+    color: var(--fg-primary);
+  }
+
+  .nav-back {
+    margin-bottom: var(--space-2);
+  }
+
+  .shell-header {
+    padding: 0 var(--space-4) 0 var(--gutter);
+    border-bottom: 1px solid var(--line-soft);
+    background: color-mix(in oklch, var(--bg-chrome) 88%, transparent);
+  }
+
+  .global-search {
+    flex: 0 1 27rem;
+    height: 2.375rem;
+    margin: 0 auto 0 0;
+    padding: 0 0.5rem 0 0.75rem;
+    border-color: var(--line);
+    border-radius: var(--radius);
+    background: var(--bg-subtle);
+  }
+
+  .global-search input {
+    font-size: var(--fs-base);
+  }
+
+  .global-search-kbd {
+    padding: 0.1rem 0.4rem;
+    border-color: var(--line);
+    border-radius: 5px;
+    background: var(--bg-elevated);
+    color: var(--fg-secondary);
+    font-family: var(--font);
+    font-size: var(--fs-xs);
+    word-spacing: 0.3rem;
+  }
+
+  /* The page title names the page; the crumbs stay for screen readers only. */
+  .shell-crumbs {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* ---------- Page ---------- */
+  .shell-main > .page,
+  .shell-main > section.page {
+    gap: var(--space-4);
+  }
+
+  .page-header:not(.is-section) .page-title,
+  .page > .page-header .page-title {
+    font-size: 1.875rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+  }
+
+  .page-header:not(.is-section) .page-kicker {
+    margin-top: 0.15rem;
+    color: var(--fg-secondary);
+    font-size: var(--fs-base);
+  }
+
+  .page-header:not(.is-section),
+  .shell-main .page > .page-header:not(.is-section):first-child {
+    padding-bottom: 0.25rem;
+    border-bottom: 0;
+  }
+
+  /* Cards everywhere share the navy panel look. */
+  :is(.panel, .sys-card, .monitor-panel, .empty-panel) {
+    border: 1px solid var(--card-line);
+    border-radius: var(--radius-lg);
+    background: var(--card-bg);
+    box-shadow: 0 1px 0 oklch(1 0 0 / 0.03) inset, 0 10px 30px -18px oklch(0 0 0 / 0.7);
+  }
+
+  :is(.table-wrap, .dk-table-wrap) {
+    border-color: var(--card-line);
+    border-radius: var(--radius);
+  }
+
+  .table th {
+    font-size: var(--fs-xs);
+  }
+
+  .table td {
+    font-size: var(--fs-sm);
+  }
+
+  .btn-primary {
+    background: linear-gradient(180deg, oklch(0.62 0.2 285), oklch(0.54 0.21 283));
+    color: oklch(0.99 0 0);
+  }
+
+  .btn-primary:not(:disabled):hover {
+    background: linear-gradient(180deg, oklch(0.67 0.2 285), oklch(0.58 0.21 283));
+  }
+
+  /* ---------- Dashboard ---------- */
+  .dash-host {
+    position: relative;
+    display: grid;
+    gap: var(--space-4);
+  }
+
+  .dash-host-toggle {
+    position: absolute;
+    top: 0.6rem;
+    right: 0.6rem;
+    z-index: 2;
+    gap: 0.15rem;
+    width: auto;
+    padding: 0 0.4rem;
+  }
+
+  .dash-host-toggle[aria-expanded="true"] {
+    color: var(--accent-text);
+  }
+
+  .dash-kpis,
+  .node-kpis {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-4);
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  .node-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  @media (min-width: 2200px) {
+    .node-kpis {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 1100px) {
+    .dash-kpis,
+    .node-kpis {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 560px) {
+    .dash-kpis,
+    .node-kpis {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .kpi-tile {
+    --kpi-c: var(--viz-violet);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    min-width: 0;
+    min-height: 0;
+    padding: 0.85rem 1.25rem 0.9rem;
+    border: 1px solid var(--card-line);
+    border-radius: var(--radius-lg);
+    background: var(--card-bg);
+    box-shadow: 0 1px 0 oklch(1 0 0 / 0.03) inset, 0 10px 30px -18px oklch(0 0 0 / 0.7);
+  }
+
+  .kpi-tile.is-cpu {
+    --kpi-c: var(--viz-violet);
+    border-color: oklch(0.45 0.12 280 / 0.8);
+    box-shadow: 0 0 0 1px oklch(0.5 0.16 280 / 0.15), 0 10px 30px -14px oklch(0.45 0.2 285 / 0.55);
+  }
+
+  .kpi-tile.is-mem {
+    --kpi-c: var(--viz-violet);
+  }
+
+  .kpi-tile.is-storage {
+    --kpi-c: var(--viz-cyan);
+  }
+
+  .kpi-tile.is-gpu {
+    --kpi-c: var(--viz-green);
+  }
+
+  .node-kpis > .kpi-tile:nth-child(3n + 2) {
+    --kpi-c: var(--viz-cyan);
+  }
+
+  .node-kpis > .kpi-tile:nth-child(3n) {
+    --kpi-c: var(--viz-blue);
+  }
+
+  .kpi-tile::after {
+    display: none;
+  }
+
+  .kpi-tile:hover {
+    background: var(--card-bg);
+    border-color: oklch(0.42 0.1 280 / 0.85);
+  }
+
+  .kpi-head {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    min-width: 0;
+    padding-right: 2.5rem;
+  }
+
+  .kpi-icon {
+    display: inline-flex;
+    width: auto;
+    height: auto;
+    background: none;
+    box-shadow: none;
+    color: var(--kpi-c);
+  }
+
+  .kpi-icon .icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  .kpi-tile .label {
+    color: var(--fg-primary);
+    font-size: var(--fs-md);
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .kpi-body {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .kpi-figures {
+    display: grid;
+    gap: 0.3rem;
+    min-width: 0;
+  }
+
+  .kpi-tile .value {
+    overflow: hidden;
+    color: var(--fg-primary);
+    font-size: var(--fs-kpi);
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    line-height: 1.1;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kpi-tile .meta {
+    overflow: hidden;
+    color: var(--fg-secondary);
+    font-size: var(--fs-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kpi-spark {
+    flex: 0 1 8.5rem;
+    width: 8.5rem;
+    min-width: 4rem;
+    height: 2.6rem;
+    margin: 0;
+    overflow: visible;
+  }
+
+  .kpi-spark-line {
+    fill: none;
+    stroke: var(--kpi-c);
+    stroke-width: 1.8;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+    filter: drop-shadow(0 0 4px color-mix(in oklch, var(--kpi-c) 70%, transparent));
+  }
+
+  .kpi-spark-fill {
+    fill: none;
+  }
+
+  .kpi-meter {
+    display: grid;
+    gap: 0.35rem;
+    margin-top: auto;
+  }
+
+  .kpi-meter-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .kpi-bar-label {
+    flex: none;
+    color: var(--fg-secondary);
+    font-size: var(--fs-sm);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kpi-bar-track {
+    position: relative;
+    display: block;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--bg-active);
+    overflow: hidden;
+  }
+
+  .kpi-bar-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    border-radius: inherit;
+    background: linear-gradient(90deg, color-mix(in oklch, var(--kpi-c) 75%, black), var(--kpi-c));
+    box-shadow: 0 0 10px color-mix(in oklch, var(--kpi-c) 60%, transparent);
+  }
+
+  .kpi-bar-fill.is-warn {
+    background: var(--warn);
+  }
+
+  .kpi-bar-fill.is-bad {
+    background: var(--danger);
+  }
+
+  .kpi-bar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-top: var(--space-3);
+  }
+
+  .kpi-bar > .kpi-bar-track {
+    flex: 1;
+  }
+
+  :is(.kpi-bar, .kpi-bar-track).is-cyan {
+    --kpi-c: var(--viz-cyan);
+  }
+
+  /* Cards: an icon, a title and a description, then the content. */
+  .dash-cards {
+    display: grid;
+    grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-4);
+    align-items: stretch;
+  }
+
+  @media (max-width: 1300px) {
+    .dash-cards {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .dash-cards > .dash-health {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .dash-cards {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .dash-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0.85rem 1.4rem 1rem;
+  }
+
+  /* Health and activity split their heading from the rows with a rule. */
+  :is(.dash-health, .dash-activity) > .card-head {
+    margin: 0 -1.4rem 0.3rem;
+    padding: 0 1.4rem 0.75rem;
+    border-bottom: 1px solid var(--line-soft);
+  }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    min-width: 0;
+    margin-bottom: 0.5rem;
+  }
+
+  .card-icon {
+    --kpi-c: var(--viz-violet);
+    display: inline-flex;
+    flex: none;
+    color: var(--kpi-c);
+  }
+
+  .card-icon.is-blue {
+    --kpi-c: var(--viz-blue);
+  }
+
+  .card-icon.is-green {
+    --kpi-c: var(--viz-green);
+  }
+
+  .card-icon.is-cyan {
+    --kpi-c: var(--viz-cyan);
+  }
+
+  .card-icon .icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .card-title {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .card-title h2 {
+    margin: 0;
+    padding: 0;
+    color: var(--fg-primary);
+    font-size: var(--fs-lg);
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+
+  .card-title h2::before {
+    display: none;
+  }
+
+  .card-title p {
+    margin: 0.1rem 0 0;
+    color: var(--fg-secondary);
+    font-size: var(--fs-sm);
+  }
+
+  .card-title.is-inline {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+  }
+
+  .card-badge {
+    flex: none;
+    padding: 0.3rem 0.75rem;
+    border-radius: var(--radius);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+  }
+
+  .card-badge.is-ok {
+    background: oklch(0.79 0.15 152 / 0.14);
+    color: var(--ok);
+    box-shadow: inset 0 0 0 1px oklch(0.79 0.15 152 / 0.3);
+  }
+
+  .card-badge.is-warn {
+    background: oklch(0.83 0.14 80 / 0.12);
+    color: var(--warn);
+    box-shadow: inset 0 0 0 1px oklch(0.83 0.14 80 / 0.3);
+  }
+
+  .card-go {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 1.9rem;
+    height: 1.9rem;
+    border-radius: var(--radius);
+    color: var(--viz-blue);
+    font-size: 1.15rem;
+    text-decoration: none;
+  }
+
+  .card-go:hover {
+    background: var(--bg-hover);
+    text-decoration: none;
+  }
+
+  .card-figure {
+    margin: 0.4rem 0 0;
+    color: var(--fg-primary);
+    font-size: 1.75rem;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .card-sub {
+    margin: 0;
+    color: var(--fg-secondary);
+    font-size: var(--fs-base);
+  }
+
+  .dash-card > .kpi-bar-track {
+    margin-top: var(--space-3);
+  }
+
+  .card-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-5);
+    margin: var(--space-3) 0 0;
+  }
+
+  .chip-dot {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0;
+    border: 0;
+    color: var(--fg-primary);
+    font-size: var(--fs-sm);
+  }
+
+  .chip-dot::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--fg-tertiary);
+  }
+
+  .chip-dot.is-ok::before {
+    background: var(--ok);
+    box-shadow: 0 0 6px var(--ok);
+  }
+
+  .chip-dot.is-blue::before {
+    background: var(--viz-blue);
+  }
+
+  .chip-dot.is-warn::before {
+    background: var(--warn);
+  }
+
+  /* Health: two short columns of name and value. */
+  .health-cols {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .health-cols > .health-list + .health-list {
+    padding-left: 1.4rem;
+    border-left: 1px solid var(--line-soft);
+  }
+
+  .health-cols > .health-list:first-child {
+    padding-right: 1.4rem;
+  }
+
+  @media (max-width: 640px) {
+    .health-cols {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .health-cols > .health-list + .health-list {
+      padding-left: 0;
+      border-left: 0;
+    }
+  }
+
+  .health-list {
+    display: grid;
+    align-content: start;
+    gap: 0.1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .health-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1.25fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.18rem 0.25rem;
+    border-radius: var(--radius-sm);
+    color: var(--fg-primary);
+    font-size: var(--fs-sm);
+    text-decoration: none;
+  }
+
+  .health-row:hover {
+    background: var(--bg-hover);
+    text-decoration: none;
+  }
+
+  .health-row .health-pip {
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+  }
+
+  .health-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .health-value {
+    overflow: hidden;
+    color: var(--fg-primary);
+    font-size: var(--fs-sm);
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .health-row.is-ok .health-pip {
+    background: var(--ok);
+  }
+
+  .health-row.is-warn .health-pip {
+    background: var(--warn);
+  }
+
+  .health-row.is-bad .health-pip {
+    background: var(--danger);
+  }
+
+  .health-row.is-neutral .health-pip,
+  .health-row.is-unknown .health-pip {
+    background: var(--fg-tertiary);
+  }
+
+
+  .health-row.is-warn .health-value {
+    color: var(--warn);
+  }
+
+  .health-row.is-bad .health-value {
+    color: var(--danger);
+  }
+
+  /* Host activity: charts under the strip, one column per tile. */
+  .dash-activity-panel .segmented {
+    flex: none;
+  }
+
+  .dash-charts {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-4);
+  }
+
+  @media (max-width: 1300px) {
+    .dash-charts {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 640px) {
+    .dash-charts {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .dash-chart {
+    display: grid;
+    align-content: start;
+    gap: var(--space-2);
+    min-width: 0;
+    padding: 0.75rem 1rem 0.8rem;
+    border: 1px solid var(--card-line);
+    border-radius: var(--radius);
+    background: var(--bg-subtle);
+  }
+
+  .dash-chart-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .dash-chart-head h3 {
+    margin: 0;
+    font-size: var(--fs-base);
+    font-weight: 600;
+  }
+
+  .dash-chart-head {
+    flex-wrap: wrap;
+  }
+
+  .dash-chart-head h3 {
+    white-space: nowrap;
+  }
+
+  .dash-chart-now {
+    min-width: 0;
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Dashboard charts keep their figures to one quiet line under the plot. */
+  .dash-chart .dash-chart-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem 1rem;
+    margin: 0;
+    padding-top: 0.5rem;
+  }
+
+  .dash-chart .dash-chart-stats > div {
+    display: flex;
+    align-items: baseline;
+    gap: 0.35rem;
+  }
+
+  .dash-chart .dash-chart-stats dt {
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .dash-chart .dash-chart-stats dd {
+    font-size: var(--fs-xs);
+  }
+
+  /* Recent activity. */
+  .dash-select {
+    flex: none;
+    width: auto;
+    min-width: 7.5rem;
+    height: 1.875rem;
+    font-size: var(--fs-sm);
+  }
+
+  @media (max-width: 760px) {
+    .dash-activity > .card-head {
+      flex-wrap: wrap;
+    }
+
+    .dash-activity > .card-head > .card-title {
+      flex: 1 1 calc(100% - 3.5rem);
+    }
+  }
+
+  .dash-activity .table-wrap {
+    overflow-x: auto;
+    border: 0;
+    box-shadow: none;
+    background: none;
+  }
+
+  .activity-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .activity-table td,
+  .activity-table th {
+    vertical-align: middle;
+    border-bottom: 1px solid var(--line-soft);
+  }
+
+  .activity-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .activity-table thead th {
+    height: 1.75rem;
+    padding-top: 0;
+    padding-bottom: 0;
+    background: var(--bg-elevated);
+    color: var(--fg-secondary);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+
+  .activity-table td {
+    height: 1.8rem;
+    padding-top: 0;
+    padding-bottom: 0;
+    font-size: var(--fs-sm);
+  }
+
+  .activity-time {
+    width: 9rem;
+    color: var(--fg-primary);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .activity-type {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    line-height: 1;
+    vertical-align: middle;
+    white-space: nowrap;
+  }
+
+  .activity-type .icon {
+    flex: none;
+    color: var(--viz-violet);
+  }
+
+  .activity-table td:nth-child(2) {
+    width: 9rem;
+  }
+
+  .activity-table td:nth-child(4) {
+    width: 12rem;
+    white-space: nowrap;
+  }
+
+  .activity-state {
+    font-weight: 500;
+  }
+
+  .activity-state.is-succeeded,
+  .activity-state.is-recorded {
+    color: var(--ok);
+  }
+
+  .activity-state.is-failed {
+    color: var(--danger);
+  }
+
+  .activity-state.is-running,
+  .activity-state.is-queued {
+    color: var(--viz-blue);
+  }
+
+  .activity-more {
+    width: 2.5rem;
+    text-align: right;
+  }
+
+  /* Administration overview cards pick up the same icon colours. */
+  .admin-dash .admin-stats > .admin-stat {
+    border-color: var(--card-line);
+    background: var(--card-bg);
+  }
+
+  .admin-dash .admin-stat-head .card-icon .icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  .admin-dash .admin-stat-head {
+    font-size: var(--fs-lg);
+    font-weight: 700;
+  }
+}
+
+@scope (:root) to (.page[aria-labelledby="term-heading"], .page[aria-labelledby="files-heading"], .page[aria-labelledby="files-ws-heading"], .files-browser, body > .term-hold) {
+  .shell-main {
+    padding-top: 1rem;
+  }
+}

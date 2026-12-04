@@ -4,11 +4,10 @@ import type { EventItem, MetricsResponse, TaskItem } from "../api/phase2";
 import { ActivityDetail, fieldsFromRecord } from "../components/ActivityDetail";
 import { CodeholdPendingBanner } from "../components/CodeholdPendingBanner";
 import { ErrorState } from "../components/EmptyState";
-import { MONITOR_RANGES, hostTiles, type MonitorRange } from "../components/HostMonitor";
+import { MONITOR_RANGES, hostNow, hostTiles, type MonitorRange } from "../components/HostMonitor";
 import { Icon } from "../components/Icon";
 import { Link } from "../components/Link";
 import { PageHeader } from "../components/PageHeader";
-import { StatusBadge } from "../components/StatusBadge";
 import { formatBytes, formatRelative, formatWhen } from "../format";
 import { useScopes } from "../health/attention";
 import { TONE_LABEL } from "../health/model";
@@ -56,7 +55,7 @@ export function DashboardPage() {
     stopped: wlItems.filter((w) => w.status === "stopped").length,
     other: wlItems.filter((w) => w.status !== "running" && w.status !== "stopped").length,
   };
-  const tiles = hostTiles(metrics, range, node?.memory_bytes, metricsQ.loading);
+  const tiles = hostTiles(metrics, range, node?.memory_bytes, metricsQ.loading, 120);
   const usableBytes = pools.reduce((sum, p) => sum + (p.usable_bytes ?? 0), 0);
   const physicalUsedBytes = pools.reduce((sum, p) => {
     if (p.physical_used_bytes != null) {
@@ -68,16 +67,24 @@ export function DashboardPage() {
     return sum + Math.max(p.total_bytes - p.usable_bytes, 0);
   }, 0);
   const provisionedBytes = pools.reduce((sum, p) => sum + (p.provisioned_bytes ?? 0), 0);
-  const recentTasks = allTasks.slice(0, 6);
-  const failedTasks = recentTasks.filter((t) => t.state === "failed");
   const troubled = scopes.filter((x) => x.tone === "bad" || x.tone === "warn").length;
 
+  const [kindFilter, setKindFilter] = useState<"all" | "event" | "task">("all");
+  const [windowFilter, setWindowFilter] = useState<"1" | "24" | "168">("24");
+  const since = Date.now() - Number(windowFilter) * 3600_000;
   const activity: Activity[] = [
-    ...(eventsQ.data ?? []).slice(0, 8).map((e) => ({ kind: "event" as const, id: `e:${e.id}`, when: e.created_at, event: e })),
-    ...allTasks.slice(0, 8).map((t) => ({ kind: "task" as const, id: `t:${t.id}`, when: t.updated_at || t.created_at || "", task: t })),
+    ...(kindFilter === "task" ? [] : (eventsQ.data ?? []).slice(0, 40).map((e) => ({ kind: "event" as const, id: `e:${e.id}`, when: e.created_at, event: e }))),
+    ...(kindFilter === "event" ? [] : allTasks.slice(0, 40).map((t) => ({ kind: "task" as const, id: `t:${t.id}`, when: t.updated_at || t.created_at || "", task: t }))),
   ]
+    .filter((a) => Date.parse(a.when || "0") >= since)
     .sort((a, b) => Date.parse(b.when || "0") - Date.parse(a.when || "0"))
-    .slice(0, 10);
+    .slice(0, 8);
+  const host = hostNow(metrics, node?.memory_bytes);
+  const memPct = host.mem != null && host.memTotal ? host.mem / host.memTotal : undefined;
+  const memText = host.mem != null && host.memTotal ? `${formatBytes(host.mem)} / ${formatBytes(host.memTotal)} (${Math.round((memPct ?? 0) * 100)}%)` : undefined;
+  const poolTotal = physicalUsedBytes + usableBytes;
+  const poolPct = pools.length && poolTotal > 0 ? physicalUsedBytes / poolTotal : undefined;
+  const healthCols = [scopes.slice(0, Math.ceil(scopes.length / 2)), scopes.slice(Math.ceil(scopes.length / 2))];
 
   function toggleDetails() {
     setDetails((v) => {
@@ -92,50 +99,83 @@ export function DashboardPage() {
 
   return (
     <section className="page dash" aria-labelledby="dashboard-heading">
-      <PageHeader
-        id="dashboard-heading"
-        title="Dashboard"
-        actions={details ? <Segmented<MonitorRange> ariaLabel="Time range" value={range} onChange={setRange} options={MONITOR_RANGES.map((r) => ({ id: r.id, label: r.label }))} /> : undefined}
-        kicker={node ? `${node.name} · ${node.host_os || "host OS not reported"}${node.cpu_model ? ` · ${node.cpu_model}` : ""}` : "Appliance health and capacity"}
-      />
+      <PageHeader id="dashboard-heading" title="Dashboard" kicker={node ? `${node.name} · ${node.host_os || "host OS not reported"}${node.cpu_model ? ` · ${node.cpu_model}` : ""}` : "Infrastructure overview and system health"} />
       {error ? <ErrorState>{error}</ErrorState> : null}
       <CodeholdPendingBanner />
 
       <section className={details ? "dash-host is-open" : "dash-host"} aria-label="Host summary">
-        <div className="dash-host-tools">
-          {node ? (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm btn-icon dash-host-toggle"
-              aria-expanded={details}
-              aria-label={details ? "Hide host charts" : "Show host charts"}
-              title={details ? "Hide host charts" : "Show host charts"}
-              onClick={toggleDetails}
-            >
-              <Icon name="activity" size={14} />
-              <span className={details ? "dash-host-chev is-open" : "dash-host-chev"}>
-                <Icon name="chevron-down" size={14} />
-              </span>
-            </button>
-          ) : null}
+        {node ? (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm btn-icon dash-host-toggle"
+            aria-expanded={details}
+            aria-controls="dash-host-activity"
+            aria-label={details ? "Hide host activity" : "Show host activity"}
+            title={details ? "Hide host activity" : "Show host activity"}
+            onClick={toggleDetails}
+          >
+            <Icon name="activity" size={14} />
+            <span className={details ? "dash-host-chev is-open" : "dash-host-chev"}>
+              <Icon name="chevron-down" size={14} />
+            </span>
+          </button>
+        ) : null}
+        <div className="dash-kpis">
+          <KpiTile
+            className="is-cpu"
+            icon="activity"
+            label="CPU"
+            value={tiles[0].value}
+            meta={node?.cpu_cores ? `${node.cpu_cores} cores · ${node.cpu_threads ?? "?"} threads` : "Host CPU"}
+            spark={tiles[0].spark}
+            sparkMax={tiles[0].sparkMax}
+          />
+          <KpiTile
+            className="is-mem"
+            icon="columns"
+            label="Memory"
+            value={host.mem != null ? `${formatBytes(host.mem)}${host.memTotal ? ` / ${formatBytes(host.memTotal)}` : ""}` : tiles[1].value}
+            meta={memPct != null ? `${Math.round(memPct * 100)}% used` : "Host memory"}
+            bar={memPct}
+          />
+          <KpiTile
+            className="is-storage"
+            icon="database"
+            label="Storage"
+            value={!poolsLoaded ? "Collecting" : pools.length ? `${formatBytes(usableBytes)} free` : "Not reported"}
+            meta={!poolsLoaded ? "Loading storage" : pools.length ? `${formatBytes(physicalUsedBytes)} used · ${formatBytes(provisionedBytes)} provisioned` : "No pool yet"}
+            bar={poolPct}
+          />
+          <KpiTile className="is-gpu" icon="monitor" label="GPU" value={node ? (node.gpu_present ? `${node.gpu_count} detected` : "None detected") : "—"} meta={`${networks.length} guest network${networks.length === 1 ? "" : "s"}`} />
         </div>
-        <div className="summary-grid dash-kpis">
-          {tiles.map((t) => (
-            <KpiTile
-              key={t.id}
-              className={"dash-tile is-" + t.id}
-              icon={t.icon}
-              label={t.label}
-              value={t.value}
-              meta={t.id === "cpu" ? (node?.cpu_cores ? `${node.cpu_cores} cores · ${node.cpu_threads ?? "?"} threads` : "Host CPU") : t.meta}
-              spark={details ? undefined : t.spark}
-              sparkMax={t.sparkMax}
-              bar={t.bar}
-            >
-              {details ? (
-                <div className="dash-tile-chart">
+        {node && details ? (
+          <section id="dash-host-activity" className="panel dash-card dash-activity-panel" aria-labelledby="dash-host-activity-h">
+            <header className="card-head">
+              <span className="card-icon is-violet" aria-hidden="true">
+                <Icon name="activity" size={22} />
+              </span>
+              <div className="card-title">
+                <h2 id="dash-host-activity-h">Host activity</h2>
+                <p>Resource use over time</p>
+              </div>
+              <Segmented<MonitorRange> ariaLabel="Time range" value={range} onChange={setRange} options={MONITOR_RANGES.map((r) => ({ id: r.id, label: r.label }))} />
+            </header>
+            {metricsQ.error && !metrics ? <p className="banner banner-error">Metrics could not be read: {metricsQ.error}</p> : null}
+            <div className="dash-charts">
+              {tiles.map((t) => (
+                <section key={t.id} className="dash-chart" aria-label={t.label}>
+                  <div className="dash-chart-head">
+                    <h3>{t.id === "cpu" ? "CPU utilisation" : t.id === "mem" ? "Memory usage" : t.id === "net" ? "Network throughput" : "Disk I/O"}</h3>
+                    <span className="dash-chart-now">
+                      {t.id === "cpu" ? t.value : t.id === "mem" ? (memText ?? t.value) : (
+                        <>
+                          {t.value} <span className="muted">{t.meta}</span>
+                        </>
+                      )}
+                    </span>
+                  </div>
                   {t.chart}
-                  <dl className="monitor-stats">
+                  <dl className="monitor-stats dash-chart-stats">
                     {t.stats.map(([k, v]) => (
                       <div key={k}>
                         <dt>{k}</dt>
@@ -143,20 +183,11 @@ export function DashboardPage() {
                       </div>
                     ))}
                   </dl>
-                </div>
-              ) : null}
-            </KpiTile>
-          ))}
-          <KpiTile
-            icon="database"
-            label="Storage"
-            value={!poolsLoaded ? "Collecting" : pools.length ? `${formatBytes(usableBytes)} free` : "Not reported"}
-            meta={!poolsLoaded ? "Loading storage" : pools.length ? `${formatBytes(physicalUsedBytes)} used · ${formatBytes(provisionedBytes)} provisioned` : "No pool yet"}
-            bar={pools.length && physicalUsedBytes + usableBytes > 0 ? physicalUsedBytes / (physicalUsedBytes + usableBytes) : undefined}
-          />
-          <KpiTile icon="monitor" label="GPU" value={node ? (node.gpu_present ? `${node.gpu_count} detected` : "None detected") : "—"} meta={`${networks.length} guest network${networks.length === 1 ? "" : "s"}`} />
-        </div>
-        {details && metricsQ.error && !metrics ? <p className="banner banner-error">Metrics could not be read: {metricsQ.error}</p> : null}
+                </section>
+              ))}
+            </div>
+          </section>
+        ) : null}
       </section>
 
       {!node && nodesLoaded ? (
@@ -167,114 +198,126 @@ export function DashboardPage() {
       ) : null}
 
       <div className="dash-cards">
-      <section className="panel dash-card dash-health" aria-labelledby="dash-health">
-        <header className="card-head">
-          <span className="card-icon" aria-hidden="true">
-            <Icon name="activity" size={16} />
-          </span>
-          <div className="card-title">
-            <h2 id="dash-health">System health</h2>
-            <p>Every service and its state</p>
+        <section className="panel dash-card dash-health" aria-labelledby="dash-health">
+          <header className="card-head">
+            <span className="card-icon is-violet" aria-hidden="true">
+              <Icon name="activity" size={22} />
+            </span>
+            <div className="card-title">
+              <h2 id="dash-health">System health</h2>
+              <p>Service status and operational summary</p>
+            </div>
+            <span className={troubled ? "card-badge is-warn" : "card-badge is-ok"}>
+              {troubled ? `${troubled} need attention` : servicesLoading ? "Checking" : "✓ Healthy"}
+            </span>
+          </header>
+          <div className="health-cols">
+            {healthCols.map((col, i) => (
+              <ul key={i} className="health-list">
+                {col.map((x) => (
+                  <li key={x.id}>
+                    <Link href={x.href} className={`health-row is-${x.tone}`} title={`${TONE_LABEL[x.tone]}${x.detail ? ` · ${x.detail}` : ""}`}>
+                      <span className="health-pip" aria-hidden="true" />
+                      <span className="health-name">{x.label}</span>
+                      <span className="health-value">{x.value}</span>
+                      <span className="visually-hidden">{TONE_LABEL[x.tone]}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ))}
           </div>
-          <span className={troubled ? "card-badge is-warn" : "card-badge is-ok"}>
-            {troubled ? `${troubled} of ${scopes.length} need attention` : servicesLoading ? "Checking" : "Healthy"}
-          </span>
-        </header>
-        <div className="scope-grid">
-          {scopes.map((x) => (
-            <Link key={x.id} href={x.href} className={`scope-row is-${x.tone}`} title={TONE_LABEL[x.tone]}>
-              <span className="health-pip" aria-hidden="true" />
-              <span className="scope-label">{x.label}</span>
-              <span className="scope-value">{x.value}</span>
-              <span className="scope-detail">{x.detail}</span>
-              <span className="visually-hidden">{TONE_LABEL[x.tone]}</span>
-            </Link>
-          ))}
-        </div>
-      </section>
-
+        </section>
         <section className="panel dash-card" aria-labelledby="dash-workloads">
           <header className="card-head">
-            <span className="card-icon" aria-hidden="true">
-              <Icon name="workloads" size={16} />
+            <span className="card-icon is-blue" aria-hidden="true">
+              <Icon name="workloads" size={22} />
             </span>
             <div className="card-title">
               <h2 id="dash-workloads">Workloads</h2>
-              <p>Containers, VMs and game servers</p>
+              <p>Compute and service instances</p>
             </div>
             <Link href="/workloads" className="card-go" aria-label="Open Workloads">
-              <Icon name="expand" size={14} />
+              →
             </Link>
           </header>
-          <p className="card-figure">
-            {workloadsLoaded ? (
-              <>
-                {workloadCounts.running}
-                <span className="muted"> / {wlItems.length}</span>
-              </>
-            ) : (
-              "Collecting"
-            )}
-          </p>
-          <p className="muted card-sub">Running</p>
-          <span className="kpi-bar-track">
+          <p className="card-figure">{workloadsLoaded ? `${workloadCounts.running} / ${wlItems.length}` : "Collecting"}</p>
+          <p className="card-sub">Running</p>
+          <span className="kpi-bar-track is-cyan">
             <span className="kpi-bar-fill" style={{ width: `${wlItems.length ? (workloadCounts.running / wlItems.length) * 100 : 0}%` }} />
           </span>
           {workloadsLoaded ? (
             <p className="card-chips">
-              <span className="chip-dot is-ok">{workloadCounts.running} running</span>
-              <span className="chip-dot">{workloadCounts.stopped} stopped</span>
-              {workloadCounts.other ? <span className="chip-dot is-warn">{workloadCounts.other} other</span> : null}
+              <span className="chip-dot is-ok">{workloadCounts.running} Running</span>
+              <span className="chip-dot is-blue">{workloadCounts.stopped} Stopped</span>
+              {workloadCounts.other ? <span className="chip-dot is-warn">{workloadCounts.other} Other</span> : null}
             </p>
           ) : null}
         </section>
-        <section className="panel dash-card" aria-labelledby="dash-tasks">
+        <section className="panel dash-card" aria-labelledby="dash-pools">
           <header className="card-head">
-            <span className="card-icon" aria-hidden="true">
-              <Icon name="tasks" size={16} />
+            <span className="card-icon is-green" aria-hidden="true">
+              <Icon name="database" size={22} />
             </span>
             <div className="card-title">
-              <h2 id="dash-tasks">Tasks</h2>
-              <p>Jobs the appliance is running</p>
+              <h2 id="dash-pools">Storage pools</h2>
+              <p>Pool usage and capacity</p>
             </div>
-            <Link href="/tasks" className="card-go" aria-label="Open tasks">
-              <Icon name="expand" size={14} />
+            <Link href="/storage" className="card-go" aria-label="Open Storage">
+              →
             </Link>
           </header>
-          <p className="card-figure">{!tasksLoaded ? "Collecting" : `${recentTasks.filter((t) => t.state === "running").length} running`}</p>
-          <p className={tasksLoaded && failedTasks.length ? "card-sub is-bad" : "muted card-sub"}>
-            {!tasksLoaded ? "Loading tasks" : failedTasks.length ? `${failedTasks.length} failed recently` : "No recent failures"}
-          </p>
+          <p className="card-figure">{!poolsLoaded ? "Collecting" : `${pools.length} pool${pools.length === 1 ? "" : "s"}`}</p>
+          <p className="card-sub">{pools.length ? `${formatBytes(physicalUsedBytes)} used · ${formatBytes(usableBytes)} free` : "No pool yet"}</p>
+          {poolPct != null ? (
+            <div className="kpi-bar is-cyan">
+              <span className="kpi-bar-track">
+                <span className="kpi-bar-fill" style={{ width: `${(poolPct * 100).toFixed(1)}%` }} />
+              </span>
+              <span className="kpi-bar-label">{Math.round(poolPct * 100)}%</span>
+            </div>
+          ) : null}
         </section>
       </div>
 
       <section className="panel dash-card dash-activity" aria-labelledby="dash-activity">
         <header className="card-head">
-          <span className="card-icon" aria-hidden="true">
-            <Icon name="events" size={16} />
+          <span className="card-icon is-violet" aria-hidden="true">
+            <Icon name="events" size={22} />
           </span>
-          <div className="card-title">
+          <div className="card-title is-inline">
             <h2 id="dash-activity">Recent activity</h2>
-            <p>Events and tasks, newest first</p>
+            <p>Events and tasks (most recent first)</p>
           </div>
-          <span className="toolbar-group">
-            <Link href="/audit">Audit log</Link>
-            <Link href="/tasks">Tasks</Link>
-          </span>
+          <select className="field-input dash-select" aria-label="Show" value={kindFilter} onChange={(e) => setKindFilter(e.target.value as "all" | "event" | "task")}>
+            <option value="all">All activity</option>
+            <option value="event">Events</option>
+            <option value="task">Tasks</option>
+          </select>
+          <select className="field-input dash-select" aria-label="Period" value={windowFilter} onChange={(e) => setWindowFilter(e.target.value as "1" | "24" | "168")}>
+            <option value="1">Last hour</option>
+            <option value="24">Last 24h</option>
+            <option value="168">Last 7 days</option>
+          </select>
+          <Link href="/audit" className="btn btn-ghost btn-sm" title="Open the Audit log">
+            Audit log
+          </Link>
         </header>
         {!eventsLoaded && !tasksLoaded ? (
           <p className="muted">Collecting</p>
         ) : activity.length === 0 ? (
-          <p className="muted">No events or tasks yet.</p>
+          <p className="muted">No events or tasks in this period.</p>
         ) : (
           <div className="table-wrap">
             <table className="table activity-table">
               <thead>
                 <tr>
+                  <th scope="col">Time</th>
                   <th scope="col">Type</th>
-                  <th scope="col">What</th>
-                  <th scope="col" className="num">
-                    When
+                  <th scope="col">Details</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">
+                    <span className="visually-hidden">Actions</span>
                   </th>
                 </tr>
               </thead>
@@ -282,23 +325,39 @@ export function DashboardPage() {
                 {activity.map((a) => {
                   const title = a.kind === "event" ? eventHeadline(a.event.type, a.event.payload) : taskIntentTitle(a.task);
                   const msg = a.kind === "task" ? humanTaskMessage(a.task.message) : "";
+                  const state = a.kind === "task" ? a.task.state : "recorded";
                   return (
                     <Fragment key={a.id}>
                       <tr className={open === a.id ? "is-open" : undefined}>
-                        <td>{a.kind === "event" ? <span className="kind-tag">Event</span> : <StatusBadge status={a.task.state} />}</td>
-                        <td>
-                          <button type="button" className="linkish activity-what" aria-expanded={open === a.id} onClick={() => setOpen(open === a.id ? null : a.id)}>
-                            {title}
-                            {msg ? <span className="muted"> · {msg}</span> : null}
-                          </button>
+                        <td className="activity-time">
+                          <time dateTime={a.when} title={`${formatWhen(a.when)} · ${formatRelative(a.when)}`}>
+                            {clock(a.when)}
+                          </time>
                         </td>
-                        <td className="num muted">
-                          <time dateTime={a.when} title={formatWhen(a.when)}>{formatRelative(a.when)}</time>
+                        <td>
+                          <span className="activity-type">
+                            <Icon name={a.kind === "event" ? "events" : "settings"} size={15} />
+                            {a.kind === "event" ? "Event" : "Task"}
+                          </span>
+                        </td>
+                        <td className="activity-what">
+                          {title}
+                          {msg ? <span className="muted"> · {msg}</span> : null}
+                        </td>
+                        <td>
+                          <span className={`activity-state is-${state}`}>
+                            {state === "succeeded" ? "✓ Succeeded" : state === "failed" ? "✕ Failed" : state === "recorded" ? "✓ Recorded" : state.charAt(0).toUpperCase() + state.slice(1)}
+                          </span>
+                        </td>
+                        <td className="activity-more">
+                          <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-expanded={open === a.id} aria-label={`Details for ${title}`} onClick={() => setOpen(open === a.id ? null : a.id)}>
+                            <Icon name="more" size={15} />
+                          </button>
                         </td>
                       </tr>
                       {open === a.id ? (
                         <tr className="activity-detail-row">
-                          <td colSpan={3}>
+                          <td colSpan={5}>
                             {a.kind === "event" ? (
                               <ActivityDetail
                                 title={title}
@@ -339,4 +398,14 @@ export function DashboardPage() {
       </section>
     </section>
   );
+}
+
+/** clock shows today's times as HH:MM:SS and older ones with their date. */
+function clock(when: string): string {
+  const d = new Date(when);
+  if (Number.isNaN(d.getTime())) {
+    return when || "—";
+  }
+  const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${time}`;
 }

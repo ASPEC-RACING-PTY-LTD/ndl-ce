@@ -20,7 +20,7 @@ export function UsersArea({ focus }: { focus?: "approvals" }) {
     if (focus !== "approvals") {
       return;
     }
-    const timer = setTimeout(() => document.getElementById("approvals")?.scrollIntoView({ block: "start" }), 300);
+    const timer = setTimeout(() => document.getElementById("approvals")?.scrollIntoView?.({ block: "start" }), 300);
     return () => clearTimeout(timer);
   }, [focus]);
 

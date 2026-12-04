@@ -240,7 +240,7 @@ function NodeCluster() {
     if (window.location.hash !== "#cluster") {
       return;
     }
-    const timer = setTimeout(() => document.getElementById("cluster")?.scrollIntoView({ block: "start" }), 300);
+    const timer = setTimeout(() => document.getElementById("cluster")?.scrollIntoView?.({ block: "start" }), 300);
     return () => clearTimeout(timer);
   }, []);
   return (

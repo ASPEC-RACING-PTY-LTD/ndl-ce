@@ -166,7 +166,7 @@ function WorkloadsRoute() {
 function CodeholdCLIRoute() {
   useEffect(() => {
     window.history.replaceState({}, "", "/codehold");
-    const timer = setTimeout(() => document.getElementById("codehold-cli")?.scrollIntoView({ block: "start" }), 500);
+    const timer = setTimeout(() => document.getElementById("codehold-cli")?.scrollIntoView?.({ block: "start" }), 500);
     return () => clearTimeout(timer);
   }, []);
   return <CodeholdPage />;
