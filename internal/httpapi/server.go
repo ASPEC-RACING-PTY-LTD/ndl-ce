@@ -212,6 +212,10 @@ type Server struct {
 	GameHost  gameserver.Host
 	gameLocal *gameserver.LocalHost
 	gameMu    sync.Mutex
+	// NodeGameHosts replaces secondary nodes' game hosts by node ID (tests).
+	NodeGameHosts map[string]gameserver.Host
+	gameNodeOnce  sync.Once
+	gameNodeSt    *gameNodeState
 	// hosting is the hosting provider integration's state (hosting.go).
 	hosting hostingState
 	// HostingHTTP replaces the webhook client (tests).
@@ -438,6 +442,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/game-servers", s.createGameServer)
 	mux.HandleFunc("GET /api/v1/game-servers/catalogue", s.gameServerCatalogue)
 	mux.HandleFunc("GET /api/v1/game-servers/runtime", s.gameServerRuntime)
+	mux.HandleFunc("GET /api/v1/game-nodes", s.listGameNodes)
+	mux.HandleFunc("PUT /api/v1/game-nodes/{id}", s.updateGameNode)
+	mux.HandleFunc("POST /api/v1/game-nodes/{id}/setup", s.setupGameNode)
 	mux.HandleFunc("GET /api/v1/provisioning/capacity", s.provisioningCapacity)
 	mux.HandleFunc("GET /api/v1/provisioning/services", s.listProvisionedServices)
 	mux.HandleFunc("PUT /api/v1/provisioning/services/{external_id}", s.putProvisionedService)

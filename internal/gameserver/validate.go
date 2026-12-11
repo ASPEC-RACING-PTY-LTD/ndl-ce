@@ -65,6 +65,8 @@ var KnownPackages = map[string]map[string]bool{
 		"libssl3t64:i386", "zlib1g:i386", "libncursesw6", "libtbb12",
 		// Listed by LinuxGSM lgsm/data/debian-13.csv for specific games.
 		"speex", "speex:i386", "libc++1", "xvfb",
+		// s&box: SkiaSharp needs fontconfig (installed and run on this image).
+		"libfontconfig1",
 	),
 	"debian:bookworm-slim": pkgSet(
 		"ca-certificates", "curl", "unzip", "xz-utils", "bzip2", "procps", "tzdata",

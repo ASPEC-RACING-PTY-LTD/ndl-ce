@@ -44,18 +44,9 @@ func (s *Server) gameRuntime() *gameserver.Runtime {
 }
 
 // gameHost is where every host-side game server operation runs.
-func (s *Server) gameHost() gameserver.Host {
-	if s.GameHost != nil {
-		return s.GameHost
-	}
-	rt := s.gameRuntime()
-	s.gameMu.Lock()
-	defer s.gameMu.Unlock()
-	if s.gameLocal == nil || s.gameLocal.RT != rt {
-		s.gameLocal = &gameserver.LocalHost{RT: rt}
-	}
-	return s.gameLocal
-}
+// gameHost runs each game server's operations on the node it lives on
+// (gamenodes.go).
+func (s *Server) gameHost() gameserver.Host { return gameRouter{s: s} }
 
 // gameRuntimeReady reports whether the game host can run servers. Hosts
 // that cannot tell are assumed ready.
@@ -270,10 +261,13 @@ func (s *Server) createGameServer(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := s.gameRuntimeReady(r.Context()); err != nil {
-		human := gameserver.HumanError(err.Error())
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": human, "errors": []string{human}, "detail": err.Error()})
-		return
+	// A secondary node's runtime is checked by the plan below.
+	if !s.isSecondaryNode(r.Context(), p.User.ClusterID, req.NodeID) {
+		if err := s.gameRuntimeReady(r.Context()); err != nil {
+			human := gameserver.HumanError(err.Error())
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": human, "errors": []string{human}, "detail": err.Error()})
+			return
+		}
 	}
 	plan := s.planGameServer(r.Context(), p.User.ClusterID, tmpl, req)
 	if !plan.OK {
@@ -281,6 +275,9 @@ func (s *Server) createGameServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := uuid.NewString()
+	if s.isSecondaryNode(r.Context(), p.User.ClusterID, plan.nodeID) {
+		s.assignGameNode(id, plan.nodeID)
+	}
 	dir, err := s.gameHost().EnsureData(r.Context(), id)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -322,7 +319,7 @@ func (s *Server) installGame(row appdb.GameServer, tmpl gameserver.Template) {
 		// The key goes to this install only; it is not saved with the server.
 		env[gameserver.CurseForgeKeyEnv] = s.curseForgeKey(ctx, row.ClusterID)
 	}
-	srv := gameserver.Server{ID: row.ID, Env: env, Image: row.Image}
+	srv := gameserver.Server{ID: row.ID, Env: env, Image: row.Image, Hardened: s.hostedGame(ctx, row.ClusterID, row.ID) != nil}
 	err := host.Install(ctx, srv, tmpl, func(phase, _ string, logTail string) {
 		s.saveInstallState(context.Background(), row, func(g *appdb.GameServer) {
 			g.InstallPhase = phase
@@ -476,7 +473,7 @@ func (s *Server) powerGame(w http.ResponseWriter, r *http.Request, action string
 	rt := s.gameHost()
 	var err error
 	if action == "start" || action == "restart" {
-		if rerr := s.gameRuntimeReady(r.Context()); rerr != nil {
+		if rerr := s.gameServerNodeReady(r.Context(), row); rerr != nil {
 			writeErr(w, http.StatusUnprocessableEntity, gameserver.HumanError(rerr.Error()))
 			return
 		}
@@ -576,9 +573,18 @@ func (s *Server) startGame(ctx context.Context, rt gameserver.Host, row *appdb.G
 	// may be a fraction of a core.
 	hosted := s.hostedGame(ctx, row.ClusterID, row.ID)
 	var cpuQuota float64
+	var cpuClass, cpuSet, dedicatedCPUs string
 	if hosted != nil {
 		cpuQuota = hosted.VCPU
+		cpuClass = hosted.Spec.CPUClass
+		if cpuClass == gameserver.CPUDedicated {
+			cpuSet = gameserver.FormatCPUList(hosted.Spec.Cores)
+			dedicatedCPUs = gameserver.FormatCPUList(s.gameNodeSettings(ctx, row.ClusterID)[firstNonEmptyStr(row.NodeID, s.controlNodeID(ctx, row.ClusterID))].DedicatedCPUs)
+		}
 	}
+	// On a secondary node the node itself starts the server again after a
+	// reboot or crash, even while the control node is offline.
+	selfHeal := row.Autostart && s.isSecondaryNode(ctx, row.ClusterID, row.NodeID)
 	cid, err := rt.Start(ctx, gameserver.RunSpec{
 		ID: row.ID, Image: row.Image, Startup: startup, Env: env, Ports: ports,
 		CPUs: row.CPUs, MemoryBytes: row.MemoryBytes, WorkDir: tmpl.WorkingDir,
@@ -591,6 +597,13 @@ func (s *Server) startGame(ctx context.Context, rt gameserver.Host, row *appdb.G
 		WorkshopSync: gameserver.WorkshopSyncSupported(tmpl),
 		NoSwap:       hosted != nil,
 		CPUQuota:     cpuQuota,
+		SelfHeal:     selfHeal,
+		CPUClass:     cpuClass,
+		// A server sold through a hosting integration runs customer code:
+		// it is isolated as untrusted. Administrators' servers are not.
+		Hardened:      hosted != nil,
+		CPUSet:        cpuSet,
+		DedicatedCPUs: dedicatedCPUs,
 	})
 	if err != nil {
 		return err
@@ -707,6 +720,12 @@ func (s *Server) gameJSON(ctx context.Context, row appdb.GameServer, detail bool
 		"ports": ports, "capabilities": caps, "pinned": row.Pinned, "created_at": row.CreatedAt,
 		"updated_at": row.UpdatedAt, "install_phase": row.InstallPhase, "error_human": humanGameError(row),
 		"image_label": row.ImageLabel, "notes": row.Notes, "autostart": row.Autostart,
+	}
+	// Servers on a secondary node are reached at that node's address.
+	if row.NodeID != "" {
+		if addr := s.gameNodeAddress(ctx, row.ClusterID, row.NodeID); addr != "" {
+			out["node_address"] = addr
+		}
 	}
 	if detail {
 		out["env"] = gameserver.RedactEnv(env)

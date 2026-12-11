@@ -265,6 +265,9 @@ export function GameServersHomePage() {
       <QuickCreateDialog open={quickOpen} onClose={() => setQuickOpen(false)} />
 
       <div className="gs-toolbar">
+        <Link className="btn btn-ghost btn-sm" href="/game-servers/nodes">
+          Nodes
+        </Link>
         <label className="search-field gs-search">
           <span className="visually-hidden">Search servers</span>
           <input

@@ -169,6 +169,7 @@ function OverviewPane({ server, onReload, access }: { server: GameServer; onRelo
             <>
               <dt>Port</dt>
               <dd>
+                {server.node_address ? `${server.node_address}:` : ""}
                 {port.host_port || port.container_port}/{port.protocol || "tcp"}
               </dd>
             </>

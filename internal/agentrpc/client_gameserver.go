@@ -94,8 +94,8 @@ func (g GameHost) DiskUsage(ctx context.Context, id string) (storage.SizedDirUsa
 }
 
 // UpdateLimits changes a running server's CPU and memory limits.
-func (g GameHost) UpdateLimits(ctx context.Context, id string, cpus float64, memoryBytes int64, noSwap bool) error {
-	_, err := g.call(ctx, gsUpdateLimits, id, gameSpec{CPUQuota: cpus, Bytes: memoryBytes, NoSwap: noSwap}, nil)
+func (g GameHost) UpdateLimits(ctx context.Context, id string, cpus float64, memoryBytes int64, noSwap bool, cpuset string) error {
+	_, err := g.call(ctx, gsUpdateLimits, id, gameSpec{CPUQuota: cpus, Bytes: memoryBytes, NoSwap: noSwap, CPUSet: cpuset}, nil)
 	return err
 }
 
@@ -341,4 +341,57 @@ func (g GameHost) RestoreBackup(ctx context.Context, id, backupID string) error 
 func (g GameHost) DeleteBackup(ctx context.Context, id, backupID string) error {
 	_, err := g.call(ctx, gsDeleteBackup, id, gameSpec{BackupID: backupID}, nil)
 	return err
+}
+
+// RuntimeStatus reports whether the node can run game servers and how a
+// runtime setup went.
+func (g GameHost) RuntimeStatus(ctx context.Context) (gameserver.SetupStatus, error) {
+	return g.setupCall(ctx, gsRuntimeStatus)
+}
+
+// RuntimeSetup starts installing Docker on the node if it is missing.
+func (g GameHost) RuntimeSetup(ctx context.Context) (gameserver.SetupStatus, error) {
+	return g.setupCall(ctx, gsRuntimeSetup)
+}
+
+func (g GameHost) setupCall(ctx context.Context, action string) (gameserver.SetupStatus, error) {
+	res, err := g.call(ctx, action, "", gameSpec{}, nil)
+	if err != nil {
+		return gameserver.SetupStatus{}, err
+	}
+	if res.Setup == nil {
+		return gameserver.SetupStatus{}, fmt.Errorf("the agent did not report its game runtime")
+	}
+	return *res.Setup, nil
+}
+
+// HealList is the servers the node keeps running on its own.
+func (g GameHost) HealList(ctx context.Context) ([]string, error) {
+	res, err := g.call(ctx, gsHealList, "", gameSpec{}, nil)
+	if err != nil {
+		return nil, err
+	}
+	return res.Healing, nil
+}
+
+// CPUStatus reports the node's CPUs and dedicated cores.
+func (g GameHost) CPUStatus(ctx context.Context) (gameserver.CPUStatus, error) {
+	return g.cpuCall(ctx, gsCPUStatus, 0)
+}
+
+// CPUDedicate sets aside at least n logical CPUs (whole cores) for
+// dedicated servers; 0 gives them back.
+func (g GameHost) CPUDedicate(ctx context.Context, n int) (gameserver.CPUStatus, error) {
+	return g.cpuCall(ctx, gsCPUDedicate, n)
+}
+
+func (g GameHost) cpuCall(ctx context.Context, action string, n int) (gameserver.CPUStatus, error) {
+	res, err := g.call(ctx, action, "", gameSpec{Count: n}, nil)
+	if err != nil {
+		return gameserver.CPUStatus{}, err
+	}
+	if res.CPU == nil {
+		return gameserver.CPUStatus{}, fmt.Errorf("the agent did not report its CPUs")
+	}
+	return *res.CPU, nil
 }

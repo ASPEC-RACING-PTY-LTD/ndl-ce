@@ -28,6 +28,12 @@ import {
 import { EventList, Meter, ResMeters, Section, ServerStatus, num, useHostingGrants, useLoad } from "./common";
 import { TaskTable } from "./OverviewPages";
 
+const CPU_CLASS_LABEL: Record<string, string> = {
+  shared: "Shared: a ceiling; neighbours can slow it",
+  priority: "Priority: gets its CPU even when the node is busy",
+  dedicated: "Dedicated: its own cores",
+};
+
 type NodeForm = {
   node_id: string;
   use: boolean;
@@ -570,7 +576,10 @@ function ServerTable({ servers }: { servers: ManagedServer[] }) {
                 <ServerStatus status={v.status} />
                 {v.restart_pending ? <div className="cell-sub">Restart to apply a resize</div> : null}
               </td>
-              <td>{fmtRes(v.resources)}</td>
+              <td>
+                {fmtRes(v.resources)}
+                {v.cpu_class && v.cpu_class !== "shared" ? <div className="cell-sub">{CPU_CLASS_LABEL[v.cpu_class]}</div> : null}
+              </td>
               <td className="cell-mono">
                 {v.connection?.address && v.connection.ports[0] ? `${v.connection.address}:${v.connection.ports[0].port}` : v.connection?.ports.map((p) => `${p.port}/${p.protocol}`).join(", ")}
               </td>
@@ -717,6 +726,11 @@ export function HostingServerPage({ id }: { id: string }) {
           <dd>{v.template_id}</dd>
           <dt>Allocated</dt>
           <dd>{fmtRes(v.resources)}</dd>
+          <dt>CPU</dt>
+          <dd>
+            {CPU_CLASS_LABEL[v.cpu_class ?? "shared"]}
+            {v.cores?.length ? ` (CPUs ${v.cores.join(", ")})` : ""}
+          </dd>
           <dt>Connection</dt>
           <dd className="cell-mono">
             {v.connection?.ports.length ? v.connection.ports.map((p) => `${v.connection?.address || "<host>"}:${p.port}/${p.protocol} (${p.name})`).join(", ") : "No ports yet"}

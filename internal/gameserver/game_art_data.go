@@ -3,20 +3,21 @@ package gameserver
 // gameArt is keyed by Template.GameTitle. See game_art.go for how each
 // entry was verified; the comment on each line is the evidence URL.
 var gameArt = map[string]GameArt{
-	"7 Days to Die":                          {SteamAppID: "251570"},             // https://store.steampowered.com/app/251570/7_Days_to_Die/
-	"Action: Source":                         {SteamAppID: "977050"},             // https://store.steampowered.com/app/977050/Action_Source/
-	"American Truck Simulator":               {SteamAppID: "270880"},             // https://store.steampowered.com/app/270880/American_Truck_Simulator/
-	"Among Us":                               {SteamAppID: "945360"},             // https://store.steampowered.com/app/945360/Among_Us/
-	"ARK: Survival Evolved":                  {SteamAppID: "346110"},             // https://store.steampowered.com/app/346110/ARK_Survival_Evolved/
-	"Arma 3":                                 {SteamAppID: "107410"},             // https://store.steampowered.com/app/107410/Arma_3/
-	"Arma Reforger":                          {SteamAppID: "1874880"},            // https://store.steampowered.com/app/1874880/Arma_Reforger/
-	"AssaultCube":                            {GitHub: "assaultcube"},            // Not on Steam; github.com/assaultcube avatar is the AssaultCube logo (white cube on red splatter)
-	"Assetto Corsa":                          {SteamAppID: "244210"},             // https://store.steampowered.com/app/244210/Assetto_Corsa/
-	"Astro Colony":                           {SteamAppID: "1614550"},            // https://store.steampowered.com/app/1614550/Astro_Colony/
-	"Avorion":                                {SteamAppID: "445220"},             // https://store.steampowered.com/app/445220/Avorion/
-	"Ballistic Overkill":                     {SteamAppID: "296300"},             // https://store.steampowered.com/app/296300/Ballistic_Overkill/
-	"Banana Shooter":                         {SteamAppID: "1949740"},            // https://store.steampowered.com/app/1949740/Banana_Shooter/
-	"Barotrauma":                             {SteamAppID: "602960"},             // https://store.steampowered.com/app/602960/Barotrauma/
+	"7 Days to Die":                          {SteamAppID: "251570"},  // https://store.steampowered.com/app/251570/7_Days_to_Die/
+	"Action: Source":                         {SteamAppID: "977050"},  // https://store.steampowered.com/app/977050/Action_Source/
+	"American Truck Simulator":               {SteamAppID: "270880"},  // https://store.steampowered.com/app/270880/American_Truck_Simulator/
+	"Among Us":                               {SteamAppID: "945360"},  // https://store.steampowered.com/app/945360/Among_Us/
+	"ARK: Survival Evolved":                  {SteamAppID: "346110"},  // https://store.steampowered.com/app/346110/ARK_Survival_Evolved/
+	"Arma 3":                                 {SteamAppID: "107410"},  // https://store.steampowered.com/app/107410/Arma_3/
+	"Arma Reforger":                          {SteamAppID: "1874880"}, // https://store.steampowered.com/app/1874880/Arma_Reforger/
+	"AssaultCube":                            {GitHub: "assaultcube"}, // Not on Steam; github.com/assaultcube avatar is the AssaultCube logo (white cube on red splatter)
+	"Assetto Corsa":                          {SteamAppID: "244210"},  // https://store.steampowered.com/app/244210/Assetto_Corsa/
+	"Astro Colony":                           {SteamAppID: "1614550"}, // https://store.steampowered.com/app/1614550/Astro_Colony/
+	"Avorion":                                {SteamAppID: "445220"},  // https://store.steampowered.com/app/445220/Avorion/
+	"Ballistic Overkill":                     {SteamAppID: "296300"},  // https://store.steampowered.com/app/296300/Ballistic_Overkill/
+	"Banana Shooter":                         {SteamAppID: "1949740"}, // https://store.steampowered.com/app/1949740/Banana_Shooter/
+	"Barotrauma":                             {SteamAppID: "602960"},
+	"s&box":                                  {SteamAppID: "590830"},             // https://store.steampowered.com/app/590830/sbox/             // https://store.steampowered.com/app/602960/Barotrauma/
 	"Base Defense":                           {SteamAppID: "632730"},             // https://store.steampowered.com/app/632730/Base_Defense/
 	"BATTALION: Legacy":                      {SteamAppID: "489940"},             // https://store.steampowered.com/app/489940/BATTALION_Legacy/
 	"BeamNG.drive":                           {SteamAppID: "284160"},             // https://store.steampowered.com/app/284160/BeamNGdrive/

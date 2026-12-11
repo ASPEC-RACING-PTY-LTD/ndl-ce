@@ -46,6 +46,8 @@ type hostingCreateReq struct {
 	// Storage names the storage source for the disk (see the pool's
 	// storage list); empty takes the first with room.
 	Storage string `json:"storage,omitempty"`
+	// CPUClass is shared (default), priority or dedicated.
+	CPUClass string `json:"cpu_class,omitempty"`
 }
 
 type hostingResizeReq struct {
@@ -325,7 +327,7 @@ func (s *Server) hostingReserve(ctx context.Context, integ appdb.HostingIntegrat
 	if err != nil {
 		return nil, hosting.Errf(hosting.CodeRuntime, "capacity could not be read")
 	}
-	at, herr := snap.Place(hosting.PlaceInput{Integration: integ, Pool: *pool, Want: req.Resources, Storage: req.Storage})
+	at, herr := snap.Place(hosting.PlaceInput{Integration: integ, Pool: *pool, Want: req.Resources, Storage: req.Storage, CPUClass: req.CPUClass})
 	if herr != nil {
 		return nil, herr
 	}
@@ -333,7 +335,8 @@ func (s *Server) hostingReserve(ctx context.Context, integ appdb.HostingIntegrat
 		ID: newHostingID("srv_"), ClusterID: integ.ClusterID, IntegrationID: integ.ID, PoolID: pool.ID,
 		ExternalServiceID: req.ExternalServiceID, NodeID: at.NodeID, TemplateID: req.TemplateID,
 		Status: appdb.HostingServerProvisioning, VCPU: hosting.CPU(req.Resources.VCPU), MemoryMB: req.Resources.MemoryMB, StorageGB: req.Resources.StorageGB,
-		Spec: appdb.HostingServerSpec{Name: req.Name, Configuration: req.Configuration, StorageSource: at.Storage},
+		Spec: appdb.HostingServerSpec{Name: req.Name, Configuration: req.Configuration, StorageSource: at.Storage,
+			CPUClass: cpuClassOrEmpty(req.CPUClass), Cores: at.Cores},
 	}
 	if err := s.Store.CreateHostingServer(ctx, srv); err != nil {
 		if errors.Is(err, appdb.ErrHostingDuplicate) {
@@ -348,6 +351,14 @@ func (s *Server) saveHostingServer(ctx context.Context, srv *appdb.HostingServer
 	if err := s.Store.UpdateHostingServer(ctx, *srv); err != nil {
 		log.Printf("hosting: save server %s: %v", srv.ID, err)
 	}
+}
+
+// cpuClassOrEmpty stores shared as empty, as servers made before classes.
+func cpuClassOrEmpty(c string) string {
+	if c == gameserver.CPUShared {
+		return ""
+	}
+	return c
 }
 
 // wholeCPUs is a managed server's CPU limit as the game server records it:
@@ -369,8 +380,10 @@ func (s *Server) hostingProvision(ctx context.Context, env *hostingTaskEnv) (map
 	if ops == nil {
 		return nil, s.hostingAbandon(ctx, env, hosting.Errf(hosting.CodeUnsupported, "this game host cannot enforce disk limits, so it cannot host managed servers"))
 	}
-	if err := s.gameRuntimeReady(ctx); err != nil {
+	if st, err := s.gameRuntimeStatus(ctx, srv.ClusterID, srv.NodeID, true); err != nil {
 		return nil, s.hostingAbandon(ctx, env, runtimeErr(err))
+	} else if !st.Ready {
+		return nil, s.hostingAbandon(ctx, env, hosting.Errf(hosting.CodeRuntime, "the game runtime on the server's node is not ready: %s", firstNonEmptyStr(st.Reason, "Docker is not running")))
 	}
 	tmpl, err := s.resolveTemplate(ctx, srv.ClusterID, srv.TemplateID)
 	if err != nil {
@@ -384,6 +397,9 @@ func (s *Server) hostingProvision(ctx context.Context, env *hostingTaskEnv) (map
 		s.saveHostingServer(ctx, srv)
 	}
 	gid := srv.GameServerID
+	if s.isSecondaryNode(ctx, srv.ClusterID, srv.NodeID) {
+		s.assignGameNode(gid, srv.NodeID)
+	}
 	if env.game == nil {
 		if !srv.Spec.DiskReady {
 			base, err := s.hostingSourceBase(ctx, srv.ClusterID, srv.Spec.StorageSource)
@@ -403,7 +419,7 @@ func (s *Server) hostingProvision(ctx context.Context, env *hostingTaskEnv) (map
 		for k, v := range srv.Spec.Configuration {
 			cfg[k] = v
 		}
-		ports, portEnv, herr := s.hostingAllocatePorts(ctx, srv.ClusterID, *env.pool, tmpl, "")
+		ports, portEnv, herr := s.hostingAllocatePorts(ctx, srv.ClusterID, srv.NodeID, *env.pool, tmpl, "")
 		if herr != nil {
 			return nil, s.hostingAbandon(ctx, env, herr)
 		}
@@ -465,7 +481,7 @@ func (s *Server) hostingProvision(ctx context.Context, env *hostingTaskEnv) (map
 
 // hostingAllocatePorts picks collision-free host ports inside the pool's
 // ranges. skipGame leaves one server's own ports out (none on create).
-func (s *Server) hostingAllocatePorts(ctx context.Context, clusterID string, pool appdb.HostingPool, tmpl gameserver.Template, skipGame string) ([]gameserver.Port, map[string]string, *hosting.Error) {
+func (s *Server) hostingAllocatePorts(ctx context.Context, clusterID, nodeID string, pool appdb.HostingPool, tmpl gameserver.Template, skipGame string) ([]gameserver.Port, map[string]string, *hosting.Error) {
 	used := map[string]string{}
 	rows, _ := s.Store.ListGameServers(ctx, clusterID)
 	for _, row := range rows {
@@ -480,8 +496,8 @@ func (s *Server) hostingAllocatePorts(ctx context.Context, clusterID string, poo
 	}
 	rt := s.gameRuntime()
 	probe := gameserver.PortProbe(gameserver.LocalPortFree)
-	if rt.Run != nil {
-		probe = nil
+	if rt.Run != nil || s.isSecondaryNode(ctx, clusterID, nodeID) {
+		probe = nil // a fake runtime in tests, or another node's ports
 	}
 	plan, err := gameserver.AllocatePortsInRange(tmpl, used, probe, rt.NetworkMode == "host",
 		gameserver.PortRange{From: pool.Spec.TCPPorts.From, To: pool.Spec.TCPPorts.To},
@@ -566,8 +582,10 @@ func (s *Server) hostingGamePower(ctx context.Context, g *appdb.GameServer, acti
 		g.ContainerID = ""
 	}
 	start := func() *hosting.Error {
-		if err := s.gameRuntimeReady(ctx); err != nil {
+		if st, err := s.gameRuntimeStatus(ctx, g.ClusterID, g.NodeID, false); err != nil {
 			return runtimeErr(err)
+		} else if !st.Ready {
+			return hosting.Errf(hosting.CodeRuntime, "the game runtime on the server's node is not ready: %s", firstNonEmptyStr(st.Reason, "Docker is not running"))
 		}
 		preparing, err := s.startOrPrepare(ctx, host, g)
 		if err != nil {
@@ -809,19 +827,35 @@ func (s *Server) hostingResize(ctx context.Context, env *hostingTaskEnv) (map[st
 		h.mu.Unlock()
 		return nil, hosting.Errf(hosting.CodeRuntime, "capacity could not be read")
 	}
-	if _, herr := snap.Place(hosting.PlaceInput{Integration: *env.integ, Pool: *env.pool, Want: want, Replace: srv}); herr != nil {
+	at, herr := snap.Place(hosting.PlaceInput{Integration: *env.integ, Pool: *env.pool, Want: want, Replace: srv, CPUClass: srv.Spec.CPUClass})
+	if herr != nil {
 		h.mu.Unlock()
 		s.hostingEmit(ctx, srv.ClusterID, srv.IntegrationID, hosting.EventServerResizeFailed, map[string]any{"server": s.hostingServerView(ctx, *srv, false), "error": herr})
 		return nil, herr
+	}
+	// A dedicated server's cores: it keeps its own first, so the new set is
+	// a prefix of the old or the old plus more; hold the larger meanwhile.
+	oldCores := append([]int(nil), srv.Spec.Cores...)
+	newCores := at.Cores
+	dedicated := srv.Spec.CPUClass == gameserver.CPUDedicated
+	if dedicated && len(newCores) > len(oldCores) {
+		srv.Spec.Cores = newCores
 	}
 	peak := hosting.Resources{VCPU: max(old.VCPU, want.VCPU), MemoryMB: max(old.MemoryMB, want.MemoryMB), StorageGB: max(old.StorageGB, want.StorageGB)}
 	srv.VCPU, srv.MemoryMB, srv.StorageGB = peak.VCPU, peak.MemoryMB, peak.StorageGB
 	s.saveHostingServer(ctx, srv)
 	h.mu.Unlock()
 
+	cpuset := func(cores []int) string {
+		if !dedicated {
+			return ""
+		}
+		return gameserver.FormatCPUList(cores)
+	}
 	revert := func(herr *hosting.Error) (map[string]any, *hosting.Error) {
 		h.mu.Lock()
 		srv.VCPU, srv.MemoryMB, srv.StorageGB = old.VCPU, old.MemoryMB, old.StorageGB
+		srv.Spec.Cores = oldCores
 		s.saveHostingServer(ctx, srv)
 		h.mu.Unlock()
 		s.hostingNote(ctx, srv.ClusterID, srv.IntegrationID, srv.ID, env.actor, "server.resize_failed", herr.Message+" (rolled back to "+fmtRes(old)+")")
@@ -831,7 +865,7 @@ func (s *Server) hostingResize(ctx context.Context, env *hostingTaskEnv) (map[st
 	restartRequired := false
 	cpuMemChanged := want.VCPU != old.VCPU || want.MemoryMB != old.MemoryMB
 	if cpuMemChanged && running {
-		if err := ops.UpdateLimits(ctx, g.ID, want.VCPU, mbBytes(want.MemoryMB), true); err != nil {
+		if err := ops.UpdateLimits(ctx, g.ID, want.VCPU, mbBytes(want.MemoryMB), true, cpuset(newCores)); err != nil {
 			shrinks := want.VCPU < old.VCPU || want.MemoryMB < old.MemoryMB
 			if shrinks {
 				return revert(hosting.Errf(hosting.CodeRuntime, "the limits could not be lowered while running: %s", gameserver.HumanError(err.Error())))
@@ -844,7 +878,7 @@ func (s *Server) hostingResize(ctx context.Context, env *hostingTaskEnv) (map[st
 	if want.StorageGB != old.StorageGB {
 		if err := ops.SetDiskLimit(ctx, g.ID, want.StorageGB*gib, running); err != nil {
 			if cpuMemChanged && running && !restartRequired {
-				_ = ops.UpdateLimits(ctx, g.ID, old.VCPU, mbBytes(old.MemoryMB), true)
+				_ = ops.UpdateLimits(ctx, g.ID, old.VCPU, mbBytes(old.MemoryMB), true, cpuset(oldCores))
 			}
 			return revert(hosting.Errf(hosting.CodeRuntime, "the disk could not be resized: %s", gameserver.HumanError(err.Error())))
 		}
@@ -854,6 +888,9 @@ func (s *Server) hostingResize(ctx context.Context, env *hostingTaskEnv) (map[st
 	_ = s.Store.UpdateGameServer(ctx, *g)
 	h.mu.Lock()
 	srv.VCPU, srv.MemoryMB, srv.StorageGB = want.VCPU, want.MemoryMB, want.StorageGB
+	if dedicated {
+		srv.Spec.Cores = newCores
+	}
 	srv.Spec.PendingRestart = srv.Spec.PendingRestart || restartRequired
 	s.saveHostingServer(ctx, srv)
 	h.mu.Unlock()

@@ -51,7 +51,7 @@ func TestWorkshopSyncSchedule(t *testing.T) {
 	s.Now = func() time.Time { return now }
 	steam := &stubWorkshop{updated: 1000}
 	fetches := 0
-	host := s.gameHost().(*gameserver.LocalHost)
+	host := s.controlGameHost().(*gameserver.LocalHost)
 	host.SyncAPI = steam
 	host.SyncNow = func() time.Time { return now }
 	host.SyncInline = true

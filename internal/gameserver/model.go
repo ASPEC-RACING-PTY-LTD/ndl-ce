@@ -17,7 +17,10 @@ const (
 
 // Server is a game server instance owned by a cluster.
 type Server struct {
-	ID             string            `json:"id"`
+	ID string `json:"id"`
+	// Hardened installs an untrusted (hosting integration) server on the
+	// isolated hosted network with a process limit (hardened.go).
+	Hardened       bool              `json:"hardened,omitempty"`
 	ClusterID      string            `json:"cluster_id"`
 	WorkloadID     string            `json:"workload_id,omitempty"`
 	NodeID         string            `json:"node_id,omitempty"`

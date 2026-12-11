@@ -15,6 +15,7 @@ import {
   getGameTemplate,
   importGameTemplate,
   listGameCatalogue,
+  listGameNodes,
   modpackVersions,
   preflightGameServer,
   refreshGameCatalogue,
@@ -22,6 +23,7 @@ import {
   type ModpackVersion,
 } from "../gameservers/api";
 import type { CatalogueItem, GameCreateBody, GameTemplate, GameVariable, PreflightResult } from "../gameservers/types";
+import type { GameNode } from "../gameservers/api";
 import { GS_ROOT, gameServerHref } from "../nav/gameServers";
 import { navigate } from "../router";
 import { ErrorNotice } from "../components/ErrorNotice";
@@ -54,6 +56,9 @@ export function GameServerCreatePage() {
   const [imageLabel, setImageLabel] = useState("");
   const [nodeId, setNodeId] = useState("");
   const [nodes, setNodes] = useState<NodeOption[]>([]);
+  // Nodes that can take a game server now: the control node and secondaries
+  // whose game runtime is set up.
+  const [gameNodes, setGameNodes] = useState<GameNode[]>([]);
   const [cpus, setCpus] = useState(2);
   const [memoryMb, setMemoryMb] = useState(2048);
   const [diskMb, setDiskMb] = useState(8192);
@@ -71,7 +76,12 @@ export function GameServerCreatePage() {
   useEffect(() => {
     void (async () => {
       try {
-        const [cat, nodeList] = await Promise.all([listGameCatalogue(), listNodes().catch(() => [])]);
+        const [cat, nodeList, gn] = await Promise.all([
+          listGameCatalogue(),
+          listNodes().catch(() => []),
+          listGameNodes().catch(() => ({ items: [] as GameNode[] })),
+        ]);
+        setGameNodes((gn.items ?? []).filter((n) => n.online && n.runtime.ready));
         setItems(cat.items ?? []);
         // Create server's quick picker sends the chosen game along.
         const wanted = new URLSearchParams(window.location.search).get("game");
@@ -536,8 +546,21 @@ export function GameServerCreatePage() {
                 {formatRam(memoryMb * 1024 * 1024)} is below the recommended {formatRam(recMb * 1024 * 1024)}. Expect lag with more players or mods.
               </p>
             ) : null}
+            {gameNodes.length > 1 ? (
+              <label>
+                Node
+                <select className="field-input" value={nodeId} onChange={(e) => setNodeId(e.target.value)}>
+                  {gameNodes.map((n) => (
+                    <option key={n.id} value={n.id}>
+                      {n.name}
+                      {n.role === "control" ? " (control node)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
             <p className="gs-meta gs-node-facts">
-              Runs on {selectedNode?.name || "this node"}
+              Runs on {gameNodes.find((n) => n.id === nodeId)?.name || selectedNode?.name || "this node"}
               {nodeArch ? ` · Architecture: ${nodeArch}` : ""}
               {nodeTotal
                 ? nodeCommitted !== undefined

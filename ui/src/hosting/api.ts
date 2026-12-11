@@ -195,6 +195,9 @@ export type ManagedServer = {
   name: string;
   status: string;
   resources: Res;
+  /** shared, priority or dedicated; cores are a dedicated server's own CPUs. */
+  cpu_class?: "shared" | "priority" | "dedicated";
+  cores?: number[];
   configuration?: Record<string, string>;
   connection?: { address: string; ports: { name: string; port: number; protocol: string }[] };
   restart_pending?: boolean;

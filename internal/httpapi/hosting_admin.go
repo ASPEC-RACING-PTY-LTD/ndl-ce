@@ -105,9 +105,10 @@ func (s *Server) hostingOverview(w http.ResponseWriter, r *http.Request) {
 
 func hostingLimitations() []string {
 	return []string{
-		"Game servers run on the control node only, so only the control node takes managed servers, and migration between nodes is not supported.",
-		"Storage pools can hold managed servers' disks only when they are on the control node and are a directory or ZFS pool.",
+		"Secondary nodes take managed servers once game servers are set up on them (Game Servers > Nodes). Moving a server between nodes is not supported.",
+		"Storage pools can hold managed servers' disks when they are directory pools, or ZFS pools on the control node.",
 		"Only game servers can be provisioned through integrations; other workload types are not offered yet.",
+		"Managed servers run as an unprivileged user without capabilities on an isolated network; a game that needs root inside its container will not start.",
 		"Other workloads count by the RAM they use when a pool is saved or a server placed. If they later grow into memory a pool holds, the host can run short; keep a host reserve for that.",
 	}
 }
@@ -1565,7 +1566,9 @@ func (s *Server) hostingDocBundle(r *http.Request, in appdb.HostingIntegration) 
 	b.WriteString("The create answers 202 with the server and a task. Poll `/tasks/{id}` or wait for the `server.provisioned` webhook; the server's `connection` holds the address and ports.\n\n")
 	b.WriteString("## Behaviour\n\n")
 	b.WriteString("- `vcpu` may be a fraction in steps of 0.1: 0.5 is half of one core's time.\n")
+	b.WriteString("- `cpu_class` sets how CPU is given: `shared` (default) is a ceiling and other workloads share the cores, so performance can vary; `priority` keeps the ceiling but gives the server CPU priority, so under full load it still gets what it was sold; `dedicated` pins the server to whole cores nothing else can use (whole vCPU only, and the node needs free dedicated cores). The class is chosen at create.\n")
 	b.WriteString("- Every game template in `/templates` can be used; your platform decides which to sell.\n")
+	b.WriteString("- Servers run isolated as untrusted, since customers run their own addons and plugins: as an unprivileged user (uid 10001) that owns only the server's folder, with no Linux capabilities, a process limit, and a network of their own. From it they reach the internet and their own published ports, but never another customer's server, the NDL-CE host or private networks.\n")
 	b.WriteString("- A pool can hold storage from more than one place (`/pools` lists it under `storage`). A server's disk lives on one of them: send `storage` with its id, or leave it out to take the first with room.\n")
 	b.WriteString("- Every server is identified by your `external_service_id`; creating the same id with the same settings again returns the existing server.\n")
 	b.WriteString("- Changes are asynchronous tasks. Send `Idempotency-Key` to repeat a request safely.\n")

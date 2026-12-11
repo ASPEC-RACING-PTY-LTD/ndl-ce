@@ -1,6 +1,7 @@
 package hosting
 
 import (
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -438,5 +439,58 @@ func TestStorageSources(t *testing.T) {
 		Storage: []appdb.HostingPoolStorage{{Source: appdb.HostingDefaultStorage, StorageGB: 15}, {Source: "hdd", StorageGB: 1000}}}}
 	if err := s.ValidatePool(shrink); err == nil || err.Code != CodeConflict {
 		t.Fatalf("shrinking local below what servers hold: %v", err)
+	}
+}
+
+// Dedicated servers take whole free dedicated CPUs, never shared ones;
+// shared and priority servers never get dedicated CPUs.
+func TestCPUClasses(t *testing.T) {
+	s := testSnap(Node{ID: "n1", Physical: Resources{VCPU: 24, MemoryMB: 65536, StorageGB: 500}, DedicatedCPUs: []int{11, 23, 10, 22}})
+	pool := appdb.HostingPool{ID: "p", Name: "p", Spec: appdb.HostingPoolSpec{
+		// Wider than the node so the node's own CPU rules are what refuse.
+		Nodes: []appdb.HostingPoolNode{{NodeID: "n1", VCPU: 30, MemoryMB: 32768, StorageGB: 400, Status: "active"}}}}
+	s.Pools = []appdb.HostingPool{pool}
+	in := integ("p")
+	add := func(id string, vcpu float64, class string, at Placement) {
+		s.Servers = append(s.Servers, appdb.HostingServer{ID: id, IntegrationID: in.ID, PoolID: "p", NodeID: at.NodeID, Status: appdb.HostingServerRunning,
+			VCPU: vcpu, MemoryMB: 1024, StorageGB: 5, Spec: appdb.HostingServerSpec{CPUClass: class, Cores: at.Cores}})
+	}
+	at, err := s.Place(PlaceInput{Integration: in, Pool: pool, Want: Resources{2, 1024, 5}, CPUClass: "dedicated"})
+	if err != nil || fmt.Sprint(at.Cores) != "[11 23]" {
+		t.Fatalf("first dedicated: %+v %v", at, err)
+	}
+	add("d1", 2, "dedicated", at)
+	if _, err := s.Place(PlaceInput{Integration: in, Pool: pool, Want: Resources{1.5, 1024, 5}, CPUClass: "dedicated"}); err == nil || err.Code != CodeInvalidRequest {
+		t.Fatalf("fractional dedicated: %v", err)
+	}
+	if _, err := s.Place(PlaceInput{Integration: in, Pool: pool, Want: Resources{3, 1024, 5}, CPUClass: "dedicated"}); err == nil || err.Code != CodeCapacity {
+		t.Fatalf("3 dedicated with 2 free: %v", err)
+	}
+	// Shared CPU is 24 less the 4 dedicated: 20, even while 2 dedicated
+	// CPUs are still free.
+	at, err = s.Place(PlaceInput{Integration: in, Pool: pool, Want: Resources{16, 1024, 5}, CPUClass: "priority"})
+	if err != nil || len(at.Cores) != 0 {
+		t.Fatalf("priority: %+v %v", at, err)
+	}
+	add("p1", 16, "priority", at)
+	if _, err := s.Place(PlaceInput{Integration: in, Pool: pool, Want: Resources{4.5, 1024, 5}}); err == nil || !strings.Contains(err.Message, "shared vCPU left") {
+		t.Fatalf("shared past the dedicated cores: %v", err)
+	}
+	if _, err := s.Place(PlaceInput{Integration: in, Pool: pool, Want: Resources{4, 1024, 5}}); err != nil {
+		t.Fatalf("shared within the rest: %v", err)
+	}
+	at, err = s.Place(PlaceInput{Integration: in, Pool: pool, Want: Resources{2, 1024, 5}, CPUClass: "dedicated"})
+	if err != nil || fmt.Sprint(at.Cores) != "[10 22]" {
+		t.Fatalf("second dedicated: %+v %v", at, err)
+	}
+	add("d2", 2, "dedicated", at)
+	// A dedicated server keeps its cores when resized, and gives back the
+	// extra when it shrinks.
+	d1 := s.Servers[0]
+	if at, err := s.Place(PlaceInput{Integration: in, Pool: pool, Want: Resources{1, 1024, 5}, CPUClass: "dedicated", Replace: &d1}); err != nil || fmt.Sprint(at.Cores) != "[11]" {
+		t.Fatalf("shrink: %+v %v", at, err)
+	}
+	if _, err := s.Place(PlaceInput{Integration: in, Pool: pool, Want: Resources{2, 1024, 5}, CPUClass: "bogus"}); err == nil {
+		t.Fatal("unknown class accepted")
 	}
 }

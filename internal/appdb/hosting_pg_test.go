@@ -166,6 +166,30 @@ func hostingConformance(t *testing.T, s HostingStore, cluster string) {
 	if g, _ := s.GetHostingSettings(ctx, cluster); g.HostReserveMemoryMB != 2048 || g.PublicAddress != "play.example.com" {
 		t.Fatalf("settings %+v", g)
 	}
+
+	// Game server node settings (caps and public address per node).
+	gn, ok := s.(interface {
+		GetGameNodes(context.Context, string) (map[string]GameNode, error)
+		PutGameNodes(context.Context, string, map[string]GameNode) error
+	})
+	if !ok {
+		t.Fatal("store has no game node settings")
+	}
+	if m, err := gn.GetGameNodes(ctx, cluster); err != nil || len(m) != 0 {
+		t.Fatalf("empty game nodes %v %v", m, err)
+	}
+	if err := gn.PutGameNodes(ctx, cluster, map[string]GameNode{"n2": {MaxVCPU: 6.5, MaxMemoryMB: 12288, PublicAddress: "play2.example.com"}}); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := gn.GetGameNodes(ctx, cluster); m["n2"].MaxVCPU != 6.5 || m["n2"].MaxMemoryMB != 12288 || m["n2"].PublicAddress != "play2.example.com" {
+		t.Fatalf("game nodes round trip %+v", m)
+	}
+	if err := gn.PutGameNodes(ctx, cluster, map[string]GameNode{}); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := gn.GetGameNodes(ctx, cluster); len(m) != 0 {
+		t.Fatalf("cleared game nodes %+v", m)
+	}
 }
 
 func TestHostingStoreMemory(t *testing.T) {

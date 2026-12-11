@@ -47,10 +47,14 @@ type hostingState struct {
 	inflight map[string]string // task id -> server id
 	alerts   map[string]time.Time
 
-	memMu  sync.Mutex
-	mem    gameserver.HostMemory
-	memErr error
-	memAt  time.Time
+	memMu sync.Mutex
+	mem   map[string]memReading // by node
+}
+
+type memReading struct {
+	mem gameserver.HostMemory
+	err error
+	at  time.Time
 }
 
 func (s *Server) hostingInit() *hostingState {
@@ -60,6 +64,7 @@ func (s *Server) hostingInit() *hostingState {
 		h.hookOut = make(chan struct{}, 1)
 		h.inflight = map[string]string{}
 		h.alerts = map[string]time.Time{}
+		h.mem = map[string]memReading{}
 	})
 	return h
 }
@@ -111,10 +116,10 @@ func (s *Server) hostingSettings(ctx context.Context, clusterID string) appdb.Ho
 // hostedOps is the game host's hosted-server operations, or nil when the
 // host cannot enforce them; hosted servers are then refused.
 func (s *Server) hostedOps() gameserver.HostedOps {
-	if ops, ok := s.gameHost().(gameserver.HostedOps); ok {
-		return ops
+	if _, ok := s.controlGameHost().(gameserver.HostedOps); !ok && s.NodeGameHosts == nil {
+		return nil
 	}
-	return nil
+	return gameRouter{s: s}
 }
 
 const gib = int64(1) << 30
@@ -131,13 +136,13 @@ func (s *Server) hostingSnapshot(ctx context.Context, clusterID string) (*hostin
 		return nil, err
 	}
 	hostedGames := map[string]bool{}
-	readyGB := map[string]int64{} // GB of hosted disks that already hold their space, by source
+	readyGB := map[string]int64{} // GB of hosted disks that already hold their space, by node and source
 	for _, srv := range snap.Servers {
 		if srv.GameServerID != "" {
 			hostedGames[srv.GameServerID] = true
 		}
 		if srv.Spec.DiskReady {
-			readyGB[appdb.HostingStorageSource(srv.Spec.StorageSource)] += srv.StorageGB
+			readyGB[srv.NodeID+"/"+appdb.HostingStorageSource(srv.Spec.StorageSource)] += srv.StorageGB
 		}
 	}
 	control, _ := s.Store.GetNode(ctx, clusterID)
@@ -162,23 +167,17 @@ func (s *Server) hostingSnapshot(ctx context.Context, clusterID string) (*hostin
 				node.Physical.MemoryMB = int64(parsed.Memory.TotalBytes >> 20)
 			}
 		}
-		if n.ID != controlID {
-			node.Reason = "game servers run on the control node only"
-			snap.Nodes[n.ID] = node
-			continue
-		}
-		ops := s.hostedOps()
+		secondary := n.ID != controlID
+		ops, reason := s.nodeHostedOps(ctx, clusterID, n.ID)
 		switch {
-		case ops == nil:
-			node.Reason = "this game host cannot enforce disk limits"
-		case s.gameRuntimeReady(ctx) != nil:
-			node.Reason = "the game server runtime is not ready"
+		case reason != "":
+			node.Reason = reason
 		default:
 			node.GameCapable = node.Known
 			if !node.Known {
 				node.Reason = "the node has not reported its hardware"
 			}
-			if mem, merr := s.hostingMemory(ctx, ops); merr == nil {
+			if mem, merr := s.hostingMemory(ctx, n.ID, ops); merr == nil {
 				node.MemoryMeasured = true
 				node.Physical.MemoryMB = mem.TotalBytes >> 20
 				var hosted int64
@@ -189,10 +188,10 @@ func (s *Server) hostingSnapshot(ctx context.Context, clusterID string) (*hostin
 				}
 				node.External.MemoryMB = max((mem.TotalBytes-mem.AvailableBytes-hosted)>>20, 0)
 			}
-			node.Storage = append(node.Storage, s.hostingDefaultSource(ctx, ops, snap.Settings, readyGB))
+			node.Storage = append(node.Storage, s.hostingDefaultSource(ctx, ops, snap.Settings, readyGB[n.ID+"/"+appdb.HostingDefaultStorage]))
 			for _, p := range pools {
 				if p.NodeID == n.ID {
-					if st, ok := hostingPoolSource(p, readyGB); ok {
+					if st, ok := hostingPoolSource(p, readyGB[n.ID+"/"+p.ID], secondary); ok {
 						node.Storage = append(node.Storage, st)
 					}
 				}
@@ -225,6 +224,7 @@ func (s *Server) hostingSnapshot(ctx context.Context, clusterID string) (*hostin
 			}
 		}
 	}
+	unmanaged := map[string]hosting.Resources{}
 	if games, err := s.Store.ListGameServers(ctx, clusterID); err == nil {
 		for _, g := range games {
 			if hostedGames[g.ID] {
@@ -235,32 +235,96 @@ func (s *Server) hostingSnapshot(ctx context.Context, clusterID string) (*hostin
 				node.WorkloadLimits.VCPU += float64(g.CPUs)
 				node.WorkloadLimits.MemoryMB += g.MemoryBytes >> 20
 				snap.Nodes[id] = node
+				unmanaged[id] = unmanaged[id].Plus(hosting.Resources{VCPU: float64(g.CPUs), MemoryMB: g.MemoryBytes >> 20, StorageGB: g.DiskBytes / gib})
 			}
 		}
 	}
+	for id, c := range s.gameNodeSettings(ctx, clusterID) {
+		if node, ok := snap.Nodes[id]; ok {
+			node = applyGameNodeCaps(node, c, unmanaged[id])
+			node.DedicatedCPUs = append([]int(nil), c.DedicatedCPUs...)
+			snap.Nodes[id] = node
+		}
+	}
 	return snap, nil
+}
+
+// applyGameNodeCaps limits what managed servers can have on a node to its
+// game server caps, less what unmanaged game servers there are allowed.
+func applyGameNodeCaps(node hosting.Node, c appdb.GameNode, unmanaged hosting.Resources) hosting.Node {
+	node.Caps = hosting.Resources{VCPU: c.MaxVCPU, MemoryMB: c.MaxMemoryMB, StorageGB: c.MaxStorageGB}
+	if c.MaxVCPU > 0 {
+		node.Physical.VCPU = hosting.CPU(min(node.Physical.VCPU, max(c.MaxVCPU-unmanaged.VCPU, 0)))
+	}
+	if c.MaxMemoryMB > 0 {
+		limit := max(c.MaxMemoryMB-unmanaged.MemoryMB, 0)
+		if node.Physical.MemoryMB-node.External.MemoryMB > limit {
+			node.External.MemoryMB = node.Physical.MemoryMB - limit
+		}
+	}
+	if c.MaxStorageGB > 0 {
+		left := max(c.MaxStorageGB-unmanaged.StorageGB, 0)
+		node.External.StorageGB = 0
+		for i, st := range node.Storage {
+			if !st.Usable {
+				continue
+			}
+			free := max(st.PhysicalGB-st.ExternalGB, 0)
+			if free > left {
+				st.ExternalGB = st.PhysicalGB - left
+				free = left
+			}
+			left -= free
+			node.Storage[i] = st
+			node.External.StorageGB += st.ExternalGB
+		}
+	}
+	return node
 }
 
 // hostingMemoryTTL is how long one memory reading is reused. Reading it
 // samples every running game server, which takes a moment.
 const hostingMemoryTTL = 10 * time.Second
 
-// hostingMemory is the control node's RAM and what each game server uses,
+// hostingMemory is a node's RAM and what each game server on it uses,
 // read at most once every hostingMemoryTTL.
-func (s *Server) hostingMemory(ctx context.Context, ops gameserver.HostedOps) (gameserver.HostMemory, error) {
+func (s *Server) hostingMemory(ctx context.Context, nodeID string, ops gameserver.HostedOps) (gameserver.HostMemory, error) {
 	h := s.hostingInit()
 	h.memMu.Lock()
 	defer h.memMu.Unlock()
-	if !h.memAt.IsZero() && time.Since(h.memAt) < hostingMemoryTTL {
-		return h.mem, h.memErr
+	if r, ok := h.mem[nodeID]; ok && time.Since(r.at) < hostingMemoryTTL {
+		return r.mem, r.err
 	}
-	h.mem, h.memErr = ops.HostMemory(ctx)
-	h.memAt = time.Now()
-	return h.mem, h.memErr
+	mem, err := ops.HostMemory(ctx)
+	h.mem[nodeID] = memReading{mem: mem, err: err, at: time.Now()}
+	return mem, err
+}
+
+// nodeHostedOps is a node's hosted-server operations, or why managed
+// servers cannot be placed there.
+func (s *Server) nodeHostedOps(ctx context.Context, clusterID, nodeID string) (gameserver.HostedOps, string) {
+	st, err := s.gameRuntimeStatus(ctx, clusterID, nodeID, false)
+	switch {
+	case err != nil:
+		return nil, "its agent cannot be reached: " + err.Error()
+	case !st.Ready && s.isSecondaryNode(ctx, clusterID, nodeID):
+		return nil, "game servers are not set up on it yet (Game Servers > Nodes)"
+	case !st.Ready:
+		return nil, "the game server runtime is not ready"
+	}
+	h, err := s.gameHostOn(ctx, clusterID, nodeID)
+	if err != nil {
+		return nil, "its agent cannot be reached: " + err.Error()
+	}
+	ops, ok := h.(gameserver.HostedOps)
+	if !ok {
+		return nil, "this game host cannot enforce disk limits"
+	}
+	return ops, ""
 }
 
 // hostingDefaultSource is the control node's game server data disk.
-func (s *Server) hostingDefaultSource(ctx context.Context, ops gameserver.HostedOps, st appdb.HostingSettings, readyGB map[string]int64) hosting.StorageSource {
+func (s *Server) hostingDefaultSource(ctx context.Context, ops gameserver.HostedOps, st appdb.HostingSettings, readyGB int64) hosting.StorageSource {
 	src := hosting.StorageSource{ID: appdb.HostingDefaultStorage, Name: "Game server data disk", Kind: "game_data", ReserveGB: st.HostReserveStorageGB}
 	fs, err := ops.DataFS(ctx, "")
 	if err != nil {
@@ -271,7 +335,7 @@ func (s *Server) hostingDefaultSource(ctx context.Context, ops gameserver.Hosted
 	src.PhysicalGB = fs.TotalBytes / gib
 	// Hosted disks are fully allocated on the filesystem, so what they hold
 	// is part of UsedBytes; the rest is everything else on the disk.
-	other := int64(math.Ceil(float64(fs.UsedBytes)/float64(gib))) - readyGB[appdb.HostingDefaultStorage]
+	other := int64(math.Ceil(float64(fs.UsedBytes)/float64(gib))) - readyGB
 	src.ExternalGB = max(other, 0)
 	return src
 }
@@ -279,7 +343,7 @@ func (s *Server) hostingDefaultSource(ctx context.Context, ops gameserver.Hosted
 // hostingPoolSource offers a storage pool on the control node as a place
 // for managed servers' disks. Pools on the host's own root filesystem are
 // the game server data disk already, so they are left out.
-func hostingPoolSource(p appdb.StoragePool, readyGB map[string]int64) (hosting.StorageSource, bool) {
+func hostingPoolSource(p appdb.StoragePool, readyGB int64, secondary bool) (hosting.StorageSource, bool) {
 	var backing storage.BackingIdentity
 	_ = json.Unmarshal(p.Backing, &backing)
 	if backing.RootBacked {
@@ -289,6 +353,8 @@ func hostingPoolSource(p appdb.StoragePool, readyGB map[string]int64) (hosting.S
 	switch {
 	case p.BackendType != storage.BackendDirectory && p.BackendType != storage.BackendZFS:
 		src.Reason = "this pool holds block volumes only"
+	case p.BackendType == storage.BackendZFS && secondary:
+		src.Reason = "ZFS pools on secondary nodes cannot hold managed servers' disks yet"
 	case !poolUsable(p):
 		src.Reason = firstNonEmptyStr(p.Reason, "the pool is "+p.Status)
 	case strings.TrimSpace(p.RootPath) == "" || !filepath.IsAbs(p.RootPath):
@@ -299,7 +365,7 @@ func hostingPoolSource(p appdb.StoragePool, readyGB map[string]int64) (hosting.S
 		src.Usable = true
 		src.PhysicalGB = *p.TotalBytes / gib
 		used := int64(math.Ceil(float64(*p.TotalBytes-*p.UsableBytes) / float64(gib)))
-		src.ExternalGB = max(used-readyGB[p.ID], 0)
+		src.ExternalGB = max(used-readyGB, 0)
 	}
 	return src, true
 }
@@ -451,6 +517,10 @@ func (s *Server) hostingServerView(ctx context.Context, srv appdb.HostingServer,
 	if srv.ReleasedAt != nil {
 		out["released_at"] = srv.ReleasedAt.UTC().Format(time.RFC3339)
 	}
+	out["cpu_class"] = firstNonEmptyStr(srv.Spec.CPUClass, gameserver.CPUShared)
+	if admin && len(srv.Spec.Cores) > 0 {
+		out["cores"] = srv.Spec.Cores
+	}
 	cfg := map[string]string{}
 	var ports []gameserver.Port
 	if srv.GameServerID != "" {
@@ -481,8 +551,9 @@ func (s *Server) hostingServerView(ctx context.Context, srv appdb.HostingServer,
 		}
 	}
 	out["configuration"] = cfg
-	addr := ""
-	if pool, _ := s.Store.GetHostingPool(ctx, srv.ClusterID, srv.PoolID); pool != nil {
+	// A server on a secondary node is reached at that node's address.
+	addr := s.gameNodeAddress(ctx, srv.ClusterID, srv.NodeID)
+	if pool, _ := s.Store.GetHostingPool(ctx, srv.ClusterID, srv.PoolID); pool != nil && addr == "" {
 		addr = pool.Spec.PublicAddress
 	}
 	if addr == "" {

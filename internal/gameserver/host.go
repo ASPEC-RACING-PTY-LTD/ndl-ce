@@ -111,6 +111,13 @@ type LocalHost struct {
 	progress map[string]ProgressFunc
 	hooked   bool
 	sync     syncRunner
+
+	// heal is the self-heal state (selfheal.go).
+	heal healState
+	// CPU applies CPU classes (cpuclass.go); the zero value is the host.
+	CPU CPUHost
+	// Firewall isolates hardened servers (hostedfw.go).
+	Firewall HostedFirewall
 }
 
 // Ready reports whether game servers can run on this host.
@@ -170,6 +177,8 @@ func (h *LocalHost) RemoveData(ctx context.Context, id string) error {
 			return err
 		}
 	}
+	h.forgetRun(id)
+	h.markHardened(id, false)
 	if err := h.releaseQuota(ctx, id); err != nil {
 		return err
 	}
@@ -220,7 +229,19 @@ func (h *LocalHost) Install(ctx context.Context, srv Server, tmpl Template, prog
 	if err := h.mountQuota(ctx, srv.ID); err != nil {
 		return err
 	}
-	return h.RT.Install(ctx, srv, tmpl)
+	if srv.Hardened {
+		h.markHardened(srv.ID, true)
+		if h.RT.Run == nil {
+			if err := h.Firewall.Ensure(ctx); err != nil {
+				return fmt.Errorf("isolate the server's network: %w", err)
+			}
+		}
+	}
+	if err := h.RT.Install(ctx, srv, tmpl); err != nil {
+		return err
+	}
+	h.claim(srv.ID)
+	return nil
 }
 
 func (h *LocalHost) LogTail(_ context.Context, id string, max int) string {
@@ -231,6 +252,13 @@ func (h *LocalHost) Start(ctx context.Context, spec RunSpec) (string, error) {
 	if !ValidHostID(spec.ID) {
 		return "", fmt.Errorf("game server id is invalid")
 	}
+	unlock := h.heal.lock(spec.ID)
+	defer unlock()
+	return h.startLocked(ctx, spec)
+}
+
+// startLocked starts a server; the caller holds its heal lock.
+func (h *LocalHost) startLocked(ctx context.Context, spec RunSpec) (string, error) {
 	// Host folders are never taken from the caller: the only one is the
 	// agent's own Workshop sync packs folder, shown read-only.
 	spec.ReadOnly = nil
@@ -247,7 +275,49 @@ func (h *LocalHost) Start(ctx context.Context, spec RunSpec) (string, error) {
 	}
 	spec.Networks = h.RT.dbNetworksFor(ctx, spec.ID)
 	spec.Mounts = h.RT.dbMountsFor(spec.ID)
-	return h.RT.Start(ctx, spec)
+	if spec.CPUClass == CPUDedicated {
+		if err := h.prepareDedicated(ctx, spec.DedicatedCPUs); err != nil {
+			return "", err
+		}
+	}
+	// An untrusted server runs as its own user: its folder is given to it
+	// first, and the isolated network's firewall must be in place.
+	h.markHardened(spec.ID, spec.Hardened)
+	if spec.Hardened {
+		h.claim(spec.ID)
+		if h.RT.Run == nil {
+			if err := h.Firewall.Ensure(ctx); err != nil {
+				return "", fmt.Errorf("isolate the server's network: %w", err)
+			}
+		}
+	}
+	cid, err := h.RT.Start(ctx, spec)
+	if err != nil {
+		return "", err
+	}
+	h.rememberRun(spec)
+	if spec.CPUClass == CPUPriority && h.RT.Run == nil {
+		if err := h.CPU.RebalancePriority(ctx); err != nil {
+			log.Printf("game server %s: %v", spec.ID, err)
+		}
+	}
+	return cid, nil
+}
+
+// prepareDedicated makes sure the node's dedicated partition is in place,
+// as after a reboot, before a dedicated server starts on it.
+func (h *LocalHost) prepareDedicated(ctx context.Context, list string) error {
+	want, err := ParseCPUList(list)
+	if err != nil || len(want) == 0 {
+		return ErrNoDedicated
+	}
+	if h.RT.Run != nil {
+		return nil // tests drive a fake runtime
+	}
+	if cur, ok := h.CPU.DedicatedCPUs(); ok && FormatCPUList(cur) == FormatCPUList(want) {
+		return nil
+	}
+	return h.CPU.ApplyDedicated(ctx, want)
 }
 
 // Database runs one operation on the server's own MariaDB (database.go).
@@ -255,13 +325,28 @@ func (h *LocalHost) Database(ctx context.Context, id string, call DBCall) (DBRep
 	return h.RT.Database(ctx, id, call)
 }
 
-func (h *LocalHost) Stop(ctx context.Context, id string) error { return h.RT.Stop(ctx, id) }
+// Stopping a server on purpose ends self-heal for it: the agent must not
+// start it again.
+func (h *LocalHost) Stop(ctx context.Context, id string) error {
+	unlock := h.heal.lock(id)
+	defer unlock()
+	h.forgetRun(id)
+	return h.RT.Stop(ctx, id)
+}
 
 func (h *LocalHost) StopGraceful(ctx context.Context, id, stopCmd string, timeout time.Duration) error {
+	unlock := h.heal.lock(id)
+	defer unlock()
+	h.forgetRun(id)
 	return h.RT.StopGraceful(ctx, id, stopCmd, timeout)
 }
 
-func (h *LocalHost) Kill(ctx context.Context, id string) error { return h.RT.Kill(ctx, id) }
+func (h *LocalHost) Kill(ctx context.Context, id string) error {
+	unlock := h.heal.lock(id)
+	defer unlock()
+	h.forgetRun(id)
+	return h.RT.Kill(ctx, id)
+}
 
 func (h *LocalHost) Running(ctx context.Context, id string) bool { return h.RT.Running(ctx, id) }
 
@@ -356,8 +441,13 @@ func (h *LocalHost) WriteFile(_ context.Context, id, rel string, body []byte) er
 	if err != nil {
 		return err
 	}
-	defer f.Close()
 	_, err = f.Write(body)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		h.claim(id)
+	}
 	return err
 }
 
@@ -395,6 +485,7 @@ func (h *LocalHost) WriteFileFrom(_ context.Context, id, rel string, r io.Reader
 		_ = iojail.RemoveBeneath(root, part)
 		return 0, err
 	}
+	h.claim(id)
 	return n, nil
 }
 
@@ -421,7 +512,11 @@ func (h *LocalHost) Mkdir(_ context.Context, id, rel string) error {
 	if err != nil {
 		return err
 	}
-	return iojail.MkdirBeneath(root, rel, 0o750)
+	if err := iojail.MkdirBeneath(root, rel, 0o750); err != nil {
+		return err
+	}
+	h.claim(id)
+	return nil
 }
 
 func (h *LocalHost) Remove(_ context.Context, id, rel string) error {
@@ -437,7 +532,11 @@ func (h *LocalHost) Rename(_ context.Context, id, from, to string) error {
 	if err != nil {
 		return err
 	}
-	return iojail.RenameBeneath(root, from, to)
+	if err := iojail.RenameBeneath(root, from, to); err != nil {
+		return err
+	}
+	h.claim(id)
+	return nil
 }
 
 func (h *LocalHost) Extract(_ context.Context, id, destRel string, raw []byte, name string) error {
@@ -445,7 +544,11 @@ func (h *LocalHost) Extract(_ context.Context, id, destRel string, raw []byte, n
 	if err != nil {
 		return err
 	}
-	return SafeExtract(root, destRel, raw, name)
+	if err := SafeExtract(root, destRel, raw, name); err != nil {
+		return err
+	}
+	h.claim(id)
+	return nil
 }
 
 func (h *LocalHost) Backup(ctx context.Context, id, backupID string) (BackupFile, error) {
@@ -499,11 +602,15 @@ func (h *LocalHost) RestoreBackup(ctx context.Context, id, backupID string) erro
 	}
 	dump := path + ".restore.sql"
 	defer os.Remove(dump)
-	return restoreArchive(root, path, &restoreDB{
+	if err := restoreArchive(root, path, &restoreDB{
 		DumpPath: dump,
 		Check:    func() error { return h.RT.dbCanRestore(ctx, id) },
 		Load:     func(p string) error { return h.RT.dbRestore(ctx, id, p) },
-	})
+	}); err != nil {
+		return err
+	}
+	h.claim(id)
+	return nil
 }
 
 func (h *LocalHost) DeleteBackup(_ context.Context, id, backupID string) error {

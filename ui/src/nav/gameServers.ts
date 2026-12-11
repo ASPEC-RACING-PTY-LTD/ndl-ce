@@ -2,6 +2,7 @@ export const GS_ROOT = "/game-servers";
 
 export const GS_AREA_SEGMENTS = new Set([
   "create",
+  "nodes",
   "catalogue",
   "favourites",
   "favorites",

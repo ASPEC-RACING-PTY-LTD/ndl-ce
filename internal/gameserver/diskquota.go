@@ -25,7 +25,8 @@ type HostedOps interface {
 	DiskUsage(ctx context.Context, id string) (storage.SizedDirUsage, error)
 	// UpdateLimits changes a running server's CPU and memory limits in
 	// place. It fails when the server is not running.
-	UpdateLimits(ctx context.Context, id string, cpus float64, memoryBytes int64, noSwap bool) error
+	// cpuset, when set, pins a dedicated server to those cores instead.
+	UpdateLimits(ctx context.Context, id string, cpus float64, memoryBytes int64, noSwap bool, cpuset string) error
 	// Usage measures a running server's CPU and memory now.
 	Usage(ctx context.Context, id string) (ServerUsage, error)
 	// DataFS is the size and use of the filesystem under base, or of the
@@ -128,11 +129,11 @@ func (h *LocalHost) releaseQuota(ctx context.Context, id string) error {
 	return h.quotaDir().ReleaseSizedDir(ctx, dir)
 }
 
-func (h *LocalHost) UpdateLimits(ctx context.Context, id string, cpus float64, memoryBytes int64, noSwap bool) error {
+func (h *LocalHost) UpdateLimits(ctx context.Context, id string, cpus float64, memoryBytes int64, noSwap bool, cpuset string) error {
 	if !ValidHostID(id) {
 		return fmt.Errorf("game server id is invalid")
 	}
-	return h.RT.UpdateLimits(ctx, id, cpus, memoryBytes, noSwap)
+	return h.RT.UpdateLimits(ctx, id, cpus, memoryBytes, noSwap, cpuset)
 }
 
 func (h *LocalHost) Usage(ctx context.Context, id string) (ServerUsage, error) {
@@ -163,12 +164,14 @@ func (h *LocalHost) DataFS(_ context.Context, base string) (FSTotals, error) {
 }
 
 // UpdateLimits changes a running container's CPU and memory limits.
-func (r *Runtime) UpdateLimits(ctx context.Context, id string, cpus float64, memoryBytes int64, noSwap bool) error {
+func (r *Runtime) UpdateLimits(ctx context.Context, id string, cpus float64, memoryBytes int64, noSwap bool, cpuset string) error {
 	if !r.Running(ctx, id) {
 		return fmt.Errorf("the server is not running")
 	}
 	args := []string{"update"}
-	if cpus > 0 {
+	if cpuset != "" {
+		args = append(args, "--cpuset-cpus", cpuset)
+	} else if cpus > 0 {
 		args = append(args, "--cpus", strconv.FormatFloat(cpus, 'f', -1, 64))
 	}
 	if memoryBytes > 0 {

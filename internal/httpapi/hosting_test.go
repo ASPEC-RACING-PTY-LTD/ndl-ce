@@ -37,6 +37,7 @@ type fakeHostedHost struct {
 	// where PlaceData put each server's folder.
 	memInUse int64
 	placed   map[string]string
+	cpusets  map[string]string
 }
 
 func (f *fakeHostedHost) SetDiskLimit(_ context.Context, id string, bytes int64, live bool) error {
@@ -58,12 +59,18 @@ func (f *fakeHostedHost) DiskUsage(_ context.Context, id string) (storage.SizedD
 	return storage.SizedDirUsage{Limited: true, Mounted: true, LimitBytes: f.disks[id], UsedBytes: 1 << 20, FreeBytes: f.disks[id] - 1<<20}, nil
 }
 
-func (f *fakeHostedHost) UpdateLimits(_ context.Context, id string, cpus float64, mem int64, _ bool) error {
+func (f *fakeHostedHost) UpdateLimits(_ context.Context, id string, cpus float64, mem int64, _ bool, cpuset string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.limits[id] = [2]int64{int64(cpus * 1000), mem}
+	if f.cpusets == nil {
+		f.cpusets = map[string]string{}
+	}
+	f.cpusets[id] = cpuset
 	return nil
 }
+
+var _ gameserver.HostedOps = (*fakeHostedHost)(nil)
 
 func (f *fakeHostedHost) PlaceData(_ context.Context, id, base string) error {
 	f.mu.Lock()
@@ -327,7 +334,7 @@ func TestHostingPoolCannotExceedHost(t *testing.T) {
 	e.host.memInUse = 20 << 30
 	e.host.mu.Unlock()
 	e.s.hosting.memMu.Lock()
-	e.s.hosting.memAt = time.Time{}
+	e.s.hosting.mem = map[string]memReading{}
 	e.s.hosting.memMu.Unlock()
 	code, out = e.adm("POST", "/pools", fmt.Sprintf(`{"name":"d","nodes":[{"node_id":%q,"vcpu":8,"memory_mb":10000,"storage_gb":10}]}`, e.node.ID))
 	if code != http.StatusConflict || errCode(out) != hosting.CodeCapacity {

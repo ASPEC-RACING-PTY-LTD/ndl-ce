@@ -281,6 +281,10 @@ type HostingServerSpec struct {
 	// StorageSource is where the disk lives: HostingDefaultStorage (or "")
 	// for the node's game server data disk, otherwise a storage pool ID.
 	StorageSource string `json:"storage_source,omitempty"`
+	// CPUClass is shared (empty), priority or dedicated; Cores are a
+	// dedicated server's own logical CPUs on its node.
+	CPUClass string `json:"cpu_class,omitempty"`
+	Cores    []int  `json:"cores,omitempty"`
 }
 
 // HostingServerFilter narrows ListHostingServers.

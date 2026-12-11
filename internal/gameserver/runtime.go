@@ -190,7 +190,21 @@ type RunSpec struct {
 	CPUs    int
 	// CPUQuota, when set, is a CPU limit that may be a fraction (0.5 is half
 	// of one core's time). It wins over CPUs.
-	CPUQuota    float64 `json:",omitempty"`
+	CPUQuota float64 `json:",omitempty"`
+	// SelfHeal makes the node's own agent start the server again after a
+	// reboot or crash, even while the control node is offline. It is set
+	// for servers on secondary nodes with autostart on.
+	SelfHeal bool `json:",omitempty"`
+	// CPUClass is shared (default), priority or dedicated (cpuclass.go).
+	// A dedicated server runs on CPUSet, its own cores inside the node's
+	// dedicated partition DedicatedCPUs, which is set up if missing.
+	CPUClass      string `json:",omitempty"`
+	CPUSet        string `json:",omitempty"`
+	DedicatedCPUs string `json:",omitempty"`
+	// Hardened runs an untrusted (hosting integration) server: not root,
+	// no capabilities, a process limit, and the isolated hosted network
+	// (hardened.go). Administrators' own servers never set it.
+	Hardened    bool `json:",omitempty"`
 	MemoryBytes int64
 	WorkDir     string
 	// Dependencies are Debian packages layered onto Image before start.
@@ -255,12 +269,21 @@ func (r *Runtime) Start(ctx context.Context, spec RunSpec) (string, error) {
 		"-v", dir + ":" + workdir,
 	}
 	netMode := r.specNetworkMode(spec)
+	if spec.Hardened {
+		// Never the host's network, always the isolated one.
+		netMode = HostedNetwork
+		if err := r.EnsureHostedNetwork(ctx); err != nil {
+			return "", err
+		}
+	}
 	args = append(args, networkArgsFor(netMode)...)
 	args = append(args,
 		"--security-opt", "no-new-privileges",
 		"--read-only=false",
 	)
-	if ch := r.codeholdCLI(ctx); ch != "" {
+	if spec.Hardened {
+		args = append(args, hardenedArgs()...)
+	} else if ch := r.codeholdCLI(ctx); ch != "" {
 		args = append(args, "-v", ch+":"+chContainerPath+":ro")
 	}
 	for _, m := range spec.ReadOnly {
@@ -286,10 +309,23 @@ func (r *Runtime) Start(ctx context.Context, spec RunSpec) (string, error) {
 			args = append(args, "--memory-swap", strconv.FormatInt(spec.MemoryBytes, 10))
 		}
 	}
-	if spec.CPUQuota > 0 {
-		args = append(args, "--cpus", strconv.FormatFloat(spec.CPUQuota, 'f', -1, 64))
-	} else if spec.CPUs > 0 {
-		args = append(args, "--cpus", strconv.Itoa(spec.CPUs))
+	switch spec.CPUClass {
+	case CPUDedicated:
+		// Pinned to its own cores in the exclusive partition; no ceiling is
+		// needed, nothing else can run there.
+		if strings.TrimSpace(spec.CPUSet) == "" {
+			return "", errors.New("a dedicated server needs its assigned cores")
+		}
+		args = append(args, "--cgroup-parent", DedicatedSlice, "--cpuset-cpus", spec.CPUSet)
+	case CPUPriority:
+		args = append(args, "--cgroup-parent", PrioritySlice)
+	}
+	if spec.CPUClass != CPUDedicated {
+		if spec.CPUQuota > 0 {
+			args = append(args, "--cpus", strconv.FormatFloat(spec.CPUQuota, 'f', -1, 64))
+		} else if spec.CPUs > 0 {
+			args = append(args, "--cpus", strconv.Itoa(spec.CPUs))
+		}
 	}
 	if netMode != "host" {
 		for _, p := range spec.Ports {

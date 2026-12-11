@@ -67,7 +67,16 @@ func (s *Server) AutostartGameServers(ctx context.Context) (started, stopped int
 			return started, stopped
 		}
 		row := rows[i]
-		if row.DesiredPower != "running" || gameInstalling(&row) || rt.Running(ctx, row.ID) {
+		if row.DesiredPower != "running" || gameInstalling(&row) {
+			continue
+		}
+		// A secondary node that cannot be reached keeps its servers running
+		// on its own (self-heal); nothing here may mark them stopped or
+		// failed meanwhile.
+		if s.isSecondaryNode(ctx, row.ClusterID, row.NodeID) && s.gameServerNodeReady(ctx, &row) != nil {
+			continue
+		}
+		if rt.Running(ctx, row.ID) {
 			continue
 		}
 		event := appdb.GameEvent{ID: uuid.NewString(), ServerID: row.ID, ClusterID: row.ClusterID, CreatedAt: s.now()}

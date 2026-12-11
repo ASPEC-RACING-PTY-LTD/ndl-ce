@@ -85,7 +85,7 @@ func OpenAPI(baseURL, integrationName string) map[string]any {
 		"/servers/{ext}/resize": map[string]any{"post": op("Resize vCPU, memory or disk. CPU and memory change live where possible; memory never goes below current use and the disk shrinks only while stopped. Nothing restarts the server: the task result says when a restart is needed.", ScopeServersResize, map[string]any{
 			"parameters": []any{ext, idem}, "requestBody": jsonBody(res),
 		}, taskAccepted)},
-		"/servers/{ext}/migrate": map[string]any{"post": op("Move to another node. Not supported in this release (game servers run on the control node only); always answers unsupported_operation.", ScopeServersResize, map[string]any{"parameters": []any{ext}}, map[string]any{"501": resp("unsupported_operation", ref("Error"))})},
+		"/servers/{ext}/migrate": map[string]any{"post": op("Move to another node. Not supported in this release; always answers unsupported_operation.", ScopeServersResize, map[string]any{"parameters": []any{ext}}, map[string]any{"501": resp("unsupported_operation", ref("Error"))})},
 		"/servers/{ext}/configuration": map[string]any{
 			"get": op("Settings the integration may change, and their values (secrets masked)", ScopeServersRead, map[string]any{"parameters": []any{ext}}, map[string]any{"200": resp("Configuration", nil)}),
 			"put": op("Change settings", ScopeServersConfig, map[string]any{"parameters": []any{ext, idem}, "requestBody": jsonBody(map[string]any{"type": "object", "properties": map[string]any{
@@ -143,6 +143,8 @@ func OpenAPI(baseURL, integrationName string) map[string]any {
 					"name": map[string]any{"type": "string", "maxLength": 60}, "resources": map[string]any{"$ref": "#/components/schemas/Resources"},
 					"configuration": map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "Template settings from /templates"},
 					"storage":       map[string]any{"type": "string", "description": "Storage for the disk, an id from the pool's storage list; omitted takes the first with room"},
+					"cpu_class": map[string]any{"type": "string", "enum": []any{"shared", "priority", "dedicated"}, "default": "shared",
+						"description": "shared: a CPU ceiling; other workloads share the cores, so performance can vary. priority: the same ceiling with CPU priority, so under full load the server still gets the CPU it was sold. dedicated: pinned to whole cores no other workload can use; vcpu must be a whole number and the node needs free dedicated cores."},
 				}},
 				"Server": map[string]any{"type": "object", "properties": map[string]any{
 					"id": map[string]any{"type": "string"}, "external_service_id": map[string]any{"type": "string"}, "pool_id": map[string]any{"type": "string"},

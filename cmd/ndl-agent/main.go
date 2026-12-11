@@ -82,6 +82,9 @@ func main() {
 	go h.RefreshLoop(30 * time.Second)
 	go h.SessionLoop(dir, 30*time.Second)
 	go reattachQEMU(h.QEMU)
+	// Game servers on secondary nodes come back on their own after a
+	// reboot or crash, even while the control node is offline.
+	go h.RunGameSelfHeal(context.Background())
 	if err := agentrpc.Serve(h); err != nil {
 		log.Fatal(err)
 	}

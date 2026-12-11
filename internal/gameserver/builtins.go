@@ -14,6 +14,7 @@ func BuiltinTemplates() []Template {
 	out = append(out, minecraftMoreTemplates()...)
 	out = append(out, nativeTemplates()...)
 	out = append(out, moddedTemplates()...)
+	out = append(out, sboxTemplate())
 	return out
 }
 

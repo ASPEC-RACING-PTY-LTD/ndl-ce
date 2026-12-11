@@ -43,6 +43,7 @@ import { AutomationPage } from "./pages/AutomationPage";
 import { UsersArea } from "./iam/UsersArea";
 import { AutomationHome } from "./pages/automation/AutomationHome";
 import { hostingPage } from "./hosting/HostingRoutes";
+import { GameNodesPage } from "./gameservers/GameNodesPage";
 import { NotificationsPage } from "./pages/NotificationsPage";
 import { FlowEditorPage } from "./pages/automation/FlowEditorPage";
 import { RunPage } from "./pages/automation/RunPage";
@@ -265,6 +266,9 @@ function matchPage(path: string) {
   }
   if (isGameServersCreatePath(path)) {
     return <GameServerCreatePage />;
+  }
+  if (path === "/game-servers/nodes") {
+    return <GameNodesPage />;
   }
   if (path.startsWith("/game-servers/")) {
     return (

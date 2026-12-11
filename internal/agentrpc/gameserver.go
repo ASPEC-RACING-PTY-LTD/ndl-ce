@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -55,6 +56,11 @@ const (
 	gsPurgeBackups    = "purge-backups"
 	gsPlaceData       = "place-data"
 	gsHostMemory      = "host-memory"
+	gsRuntimeSetup    = "runtime-setup"
+	gsRuntimeStatus   = "runtime-status"
+	gsHealList        = "heal-list"
+	gsCPUStatus       = "cpu-status"
+	gsCPUDedicate     = "cpu-dedicate"
 )
 
 // gameSpec carries the typed arguments for every game server action.
@@ -85,6 +91,10 @@ type gameSpec struct {
 	NoSwap   bool    `json:"no_swap,omitempty"`
 	// Base is a storage source folder (data-fs, place-data).
 	Base string `json:"base,omitempty"`
+	// CPUSet pins a dedicated server (update-limits); Count asks for that
+	// many dedicated CPUs (cpu-dedicate).
+	CPUSet string `json:"cpu_set,omitempty"`
+	Count  int    `json:"count,omitempty"`
 }
 
 // gameResult is the JSON result of a game server action.
@@ -105,6 +115,9 @@ type gameResult struct {
 	Disk     *storage.SizedDirUsage  `json:"disk,omitempty"`
 	Usage    *gameserver.ServerUsage `json:"usage,omitempty"`
 	Memory   *gameserver.HostMemory  `json:"memory,omitempty"`
+	Setup    *gameserver.SetupStatus `json:"setup,omitempty"`
+	Healing  []string                `json:"healing,omitempty"`
+	CPU      *gameserver.CPUStatus   `json:"cpu,omitempty"`
 	FS       *gameserver.FSTotals    `json:"fs,omitempty"`
 }
 
@@ -135,6 +148,31 @@ func (h *Handler) gameHost() *gameserver.LocalHost {
 	return gameHostInst
 }
 
+var (
+	gameSetupOnce sync.Once
+	gameSetupInst *gameserver.Setup
+)
+
+// gameSetup installs the game runtime on this node when asked.
+func (h *Handler) gameSetup() *gameserver.Setup {
+	gameSetupOnce.Do(func() { gameSetupInst = &gameserver.Setup{RT: h.gameHost().RT} })
+	return gameSetupInst
+}
+
+// RunGameSelfHeal keeps this node's self-healing game servers running
+// (gameserver/selfheal.go), even while the control node is offline.
+func (h *Handler) RunGameSelfHeal(ctx context.Context) {
+	// Dedicated cores are an exclusive partition the kernel forgets at
+	// reboot; put it back before anything starts on it.
+	if err := h.gameHost().CPU.RestoreDedicated(ctx); err != nil {
+		log.Printf("dedicated CPU cores: %v", err)
+	}
+	// Hosted (untrusted) servers' network isolation survives firewall
+	// reloads and reboots.
+	go h.gameHost().RunHostedFirewall(ctx, 30*time.Second)
+	h.gameHost().RunSelfHeal(ctx, 90*time.Second, 30*time.Second)
+}
+
 func gameErr(err error) error {
 	if errors.Is(err, fs.ErrNotExist) {
 		return connect.NewError(connect.CodeNotFound, err)
@@ -163,6 +201,42 @@ func (h *Handler) execGameServer(ctx context.Context, m *agentv1.GameServer) (*c
 			return nil, gameErr(err)
 		}
 		return connect.NewResponse(&agentv1.ExecuteResponse{Ok: true, Message: action, ResultJson: mustJSON(gameResult{FS: &fs})}), nil
+	}
+	if action == gsRuntimeSetup || action == gsRuntimeStatus {
+		var st gameserver.SetupStatus
+		if action == gsRuntimeSetup {
+			st = h.gameSetup().Begin(ctx)
+		} else {
+			st = h.gameSetup().Status(ctx)
+		}
+		return connect.NewResponse(&agentv1.ExecuteResponse{Ok: true, Message: action, ResultJson: mustJSON(gameResult{Setup: &st})}), nil
+	}
+	if action == gsCPUStatus || action == gsCPUDedicate {
+		var spec gameSpec
+		if len(m.GetSpecJson()) > 0 {
+			if err := json.Unmarshal(m.GetSpecJson(), &spec); err != nil {
+				return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("game server spec is invalid"))
+			}
+		}
+		cpu := h.gameHost().CPU
+		var st gameserver.CPUStatus
+		var err error
+		if action == gsCPUDedicate {
+			st, err = cpu.Dedicate(ctx, spec.Count)
+		} else {
+			st, err = cpu.Status()
+		}
+		if err != nil {
+			return nil, gameErr(err)
+		}
+		return connect.NewResponse(&agentv1.ExecuteResponse{Ok: true, Message: action, ResultJson: mustJSON(gameResult{CPU: &st})}), nil
+	}
+	if action == gsHealList {
+		ids := []string{}
+		for _, spec := range h.gameHost().HealList() {
+			ids = append(ids, spec.ID)
+		}
+		return connect.NewResponse(&agentv1.ExecuteResponse{Ok: true, Message: action, ResultJson: mustJSON(gameResult{Healing: ids})}), nil
 	}
 	if action == gsHostMemory {
 		mem, err := h.gameHost().HostMemory(ctx)
@@ -203,7 +277,7 @@ func (h *Handler) execGameServer(ctx context.Context, m *agentv1.GameServer) (*c
 		if cpus <= 0 {
 			cpus = float64(spec.CPUs)
 		}
-		err = host.UpdateLimits(ctx, id, cpus, spec.Bytes, spec.NoSwap)
+		err = host.UpdateLimits(ctx, id, cpus, spec.Bytes, spec.NoSwap, spec.CPUSet)
 	case gsUsage:
 		var u gameserver.ServerUsage
 		u, err = host.Usage(ctx, id)

@@ -168,8 +168,8 @@ func TestGamePreflightResourcesAndCredentials(t *testing.T) {
 		t.Fatalf("fivem installs without a key but warns %s", plan["_raw"])
 	}
 	_, plan = api.do("POST", "/game-servers/preflight", `{"template_id":"ndl-valheim","node_id":"some-other-node"}`)
-	if plan["ok"] != false || !anyContains(strList(plan["errors"]), "control node") {
-		t.Fatalf("remote placement must be refused honestly %s", plan["_raw"])
+	if plan["ok"] != false || !anyContains(strList(plan["errors"]), "not part of this cluster") {
+		t.Fatalf("placement on an unknown node must be refused %s", plan["_raw"])
 	}
 	_, plan = api.do("POST", "/game-servers/preflight", `{"template_id":"ndl-minecraft-paper","image_label":"Java 99","env":{"EULA":"true"}}`)
 	if plan["ok"] != false || !anyContains(strList(plan["errors"]), "Java 99") {

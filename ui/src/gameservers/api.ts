@@ -702,3 +702,35 @@ export async function putGameDatabaseResources(
 export async function restartGameDatabase(id: string): Promise<GameDatabase> {
   return readJson(`/game-servers/${id}/database/restart`, { method: "POST", body: "{}" });
 }
+
+/** A node game servers can run on (Game Servers > Nodes). */
+export type GameNode = {
+  id: string;
+  name: string;
+  role: "control" | "secondary";
+  online: boolean;
+  runtime: { ready: boolean; installing: boolean; error?: string; reason?: string; log?: string; started_at?: string; finished_at?: string };
+  runtime_error?: string;
+  settings: { max_vcpu: number; max_memory_mb: number; max_storage_gb: number; public_address: string; dedicated_vcpu?: number };
+  dedicated_cpus?: number[];
+  dedicated_held?: number;
+  address?: string;
+  hardware: { vcpu: number; memory_mb: number; storage_gb: number };
+  servers: number;
+  committed: { vcpu: number; memory_mb: number; storage_gb: number };
+  architecture?: string;
+  self_heal_note?: string;
+  last_seen_at?: string;
+};
+
+export async function listGameNodes(fresh = false): Promise<{ items: GameNode[] }> {
+  return readJson(`/game-nodes${fresh ? "?fresh=1" : ""}`);
+}
+
+export async function updateGameNode(id: string, body: GameNode["settings"]): Promise<GameNode & Record<string, unknown>> {
+  return readJson(`/game-nodes/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) });
+}
+
+export async function setupGameNode(id: string): Promise<{ runtime: GameNode["runtime"]; note: string }> {
+  return readJson(`/game-nodes/${encodeURIComponent(id)}/setup`, { method: "POST", body: "{}" });
+}

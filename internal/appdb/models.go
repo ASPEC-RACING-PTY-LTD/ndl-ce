@@ -598,6 +598,10 @@ type Store interface {
 	CreateGameServer(ctx context.Context, s GameServer) error
 	GetGameServer(ctx context.Context, clusterID, id string) (*GameServer, error)
 	ListGameServers(ctx context.Context, clusterID string) ([]GameServer, error)
+	// GetGameNodes and PutGameNodes hold per-node game server settings
+	// (caps and public address), keyed by node ID.
+	GetGameNodes(ctx context.Context, clusterID string) (map[string]GameNode, error)
+	PutGameNodes(ctx context.Context, clusterID string, nodes map[string]GameNode) error
 	UpdateGameServer(ctx context.Context, s GameServer) error
 	DeleteGameServer(ctx context.Context, clusterID, id string) error
 

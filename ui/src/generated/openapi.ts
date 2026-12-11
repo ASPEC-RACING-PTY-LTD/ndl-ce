@@ -4503,6 +4503,12 @@ export type ResumeProvisionedServicePath = "/api/v1/provisioning/services/{exter
 
 export type ReplaceProvisionedServicePath = "/api/v1/provisioning/services/{external_id}/replace";
 
+export type ListGameNodesPath = "/api/v1/game-nodes";
+
+export type UpdateGameNodePath = "/api/v1/game-nodes/{id}";
+
+export type SetupGameNodePath = "/api/v1/game-nodes/{id}/setup";
+
 export type GetGameServerRuntimePath = "/api/v1/game-servers/runtime";
 
 export type GameServerCataloguePath = "/api/v1/game-servers/catalogue";

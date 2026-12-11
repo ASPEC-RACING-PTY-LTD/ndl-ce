@@ -125,7 +125,19 @@ func (r *Runtime) runInstallContainer(ctx context.Context, srv Server, dir, imag
 		"-v", dir + ":/mnt/server",
 		"-w", "/mnt/server",
 	}
-	args = append(args, r.networkArgs()...)
+	if srv.Hardened {
+		// The installer reads files the customer may have planted, so it
+		// gets the isolated network and a process limit too. It stays root
+		// (package installs and steamcmd need it); the folder is given to
+		// the server user once it finishes.
+		if err := r.EnsureHostedNetwork(ctx); err != nil {
+			return err
+		}
+		args = append(args, networkArgsFor(HostedNetwork)...)
+		args = append(args, "--pids-limit", fmt.Sprint(HostedPIDs))
+	} else {
+		args = append(args, r.networkArgs()...)
+	}
 	args = append(args, "--security-opt", "no-new-privileges")
 	args = append(args, "--entrypoint", "/bin/sh")
 	envFlags, secretEnv := envArgs(srv.Env)

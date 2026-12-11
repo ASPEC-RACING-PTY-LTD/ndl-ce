@@ -212,7 +212,7 @@ func (s *Server) runGameSchedule(row appdb.GameServer, sch appdb.GameSchedule) {
 			}
 			_ = host.StopGraceful(ctx, cur.ID, s.gameStopCommand(ctx, cur), s.gameStopTimeout(ctx, cur))
 		}
-		if rerr := s.gameRuntimeReady(ctx); rerr != nil {
+		if rerr := s.gameServerNodeReady(ctx, cur); rerr != nil {
 			note("Schedule "+sch.Name+" failed", gameserver.HumanError(rerr.Error()))
 			return
 		}

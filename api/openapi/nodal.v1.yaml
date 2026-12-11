@@ -2672,6 +2672,57 @@ paths:
                 $ref: "#/components/schemas/ProvisionedService"
         "409":
           description: Confirmation missing
+  /game-nodes:
+    get:
+      operationId: listGameNodes
+      summary: Nodes that can run game servers, with runtime, caps, address and usage
+      responses:
+        "200":
+          description: Nodes
+  /game-nodes/{id}:
+    put:
+      operationId: updateGameNode
+      summary: Set a node's game server caps and public address
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                max_vcpu:
+                  type: number
+                max_memory_mb:
+                  type: integer
+                max_storage_gb:
+                  type: integer
+                public_address:
+                  type: string
+                dedicated_vcpu:
+                  type: integer
+                  description: CPUs set aside exclusively for dedicated servers, rounded up to whole cores
+      responses:
+        "200":
+          description: The node
+  /game-nodes/{id}/setup:
+    post:
+      operationId: setupGameNode
+      summary: Install the game runtime (Docker) on a secondary node
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "202":
+          description: Setup started or already done
   /game-servers/runtime:
     get:
       operationId: getGameServerRuntime

@@ -57,6 +57,8 @@ export type GameServer = {
   implementation?: string;
   family?: string;
   node_id?: string;
+  /** Where players reach a server on a secondary node. */
+  node_address?: string;
   cpus: number;
   memory_bytes: number;
   disk_bytes: number;

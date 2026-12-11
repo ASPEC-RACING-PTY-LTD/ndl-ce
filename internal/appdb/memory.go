@@ -63,6 +63,7 @@ type Memory struct {
 	deploy             *deployMem
 	auto               *autoMem
 	hosting            *hostingMem
+	gameNodes          map[string]map[string]GameNode
 	uptimeMonitors     map[string]UptimeMonitor
 	uptimeEvents       []UptimeEvent
 	cfCreds            map[string]CloudflareCredential

@@ -115,8 +115,14 @@ type Node struct {
 	WorkloadLimits Resources `json:"workload_limits"`
 	// MemoryMeasured is false when the RAM in use could not be read; no
 	// memory on the node can be allocated then.
-	MemoryMeasured bool            `json:"memory_measured"`
-	Storage        []StorageSource `json:"storage"`
+	MemoryMeasured bool `json:"memory_measured"`
+	// Caps are the node's game server caps (0 is no cap), already applied
+	// to Physical and External.
+	Caps    Resources       `json:"caps"`
+	Storage []StorageSource `json:"storage"`
+	// DedicatedCPUs are the logical CPUs set aside, exclusively, for
+	// dedicated servers. They are not part of the shared CPU.
+	DedicatedCPUs []int `json:"dedicated_cpus"`
 	// GameCapable says managed game servers can be placed here; Reason
 	// says why not.
 	GameCapable bool   `json:"game_capable"`
@@ -267,9 +273,40 @@ type NodeUsage struct {
 
 // nodeFree is what a node has for pools before any pool takes its share:
 // CPU threads and RAM less the host reserve and RAM in use elsewhere.
+// Dedicated cores are part of it: a pool's vCPU can be sold as either.
 func (s *Snapshot) nodeFree(n Node) Resources {
 	r := s.HostReserve()
 	return Resources{CPU(n.Physical.VCPU - r.VCPU), n.Physical.MemoryMB - r.MemoryMB - n.External.MemoryMB, 0}
+}
+
+// sharedCPU is what a node has for shared and priority servers: its CPUs
+// less the host reserve and the dedicated cores.
+func (s *Snapshot) sharedCPU(n Node) float64 {
+	return CPU(n.Physical.VCPU - s.HostReserve().VCPU - float64(len(n.DedicatedCPUs)))
+}
+
+// isDedicated reports a server's CPU class.
+func isDedicated(srv appdb.HostingServer) bool { return srv.Spec.CPUClass == "dedicated" }
+
+// freeCores is a node's dedicated CPUs no server holds, in the node's
+// order (whole cores together).
+func (s *Snapshot) freeCores(n Node, skip string) []int {
+	held := map[int]bool{}
+	for _, srv := range s.Servers {
+		if srv.ReleasedAt != nil || srv.ID == skip || srv.NodeID != n.ID || !isDedicated(srv) {
+			continue
+		}
+		for _, c := range srv.Spec.Cores {
+			held[c] = true
+		}
+	}
+	var out []int
+	for _, c := range n.DedicatedCPUs {
+		if !held[c] {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // NodeUsage reports what pools hold on a node and what is left.
@@ -451,15 +488,19 @@ type PlaceInput struct {
 	// Storage asks for one storage source; empty picks the first in the
 	// pool's order with room.
 	Storage string
+	// CPUClass is "shared" (empty), "priority" or "dedicated".
+	CPUClass string
 	// Replace, for a resize, is the server whose current reservation is
 	// swapped for Want. It stays on its node and storage.
 	Replace *appdb.HostingServer
 }
 
-// Placement is where a server goes.
+// Placement is where a server goes. Cores are a dedicated server's own
+// logical CPUs.
 type Placement struct {
 	NodeID  string
 	Storage string
+	Cores   []int
 }
 
 // CheckServerBounds applies the pool's per-server minimum and maximum.
@@ -510,6 +551,16 @@ func (s *Snapshot) Place(in PlaceInput) (Placement, *Error) {
 	}
 	if e := CheckServerBounds(pool, want); e != nil {
 		return Placement{}, e
+	}
+	dedicated := in.CPUClass == "dedicated"
+	switch in.CPUClass {
+	case "", "shared", "priority":
+	case "dedicated":
+		if milli(want.VCPU)%1000 != 0 {
+			return Placement{}, Errf(CodeInvalidRequest, "a dedicated server gets whole CPUs; ask for a whole number of vCPU")
+		}
+	default:
+		return Placement{}, Errf(CodeInvalidRequest, "cpu_class must be shared, priority or dedicated")
 	}
 	// Integration quota.
 	icommit, icount := s.committed(skip, func(srv appdb.HostingServer) bool { return srv.IntegrationID == integ.ID })
@@ -581,12 +632,40 @@ func (s *Snapshot) Place(in PlaceInput) (Placement, *Error) {
 			reasons = append(reasons, label+": the node itself is out of "+strings.Join(short, ", "))
 			continue
 		}
+		// CPU by class: dedicated servers take whole free dedicated CPUs;
+		// shared and priority servers share what is not dedicated.
+		var cores []int
+		if dedicated {
+			free := s.freeCores(n, skip)
+			need := int(milli(want.VCPU) / 1000)
+			// A resized server keeps the cores it has first.
+			if in.Replace != nil {
+				mine := append([]int(nil), in.Replace.Spec.Cores...)
+				free = append(mine, removeInts(free, mine)...)
+			}
+			if len(free) < need {
+				reasons = append(reasons, fmt.Sprintf("%s: %d dedicated CPUs free, %d needed", label, len(free), need))
+				continue
+			}
+			cores = append([]int(nil), free[:need]...)
+		} else {
+			var sharedUsed float64
+			for _, srv := range s.Servers {
+				if srv.ReleasedAt == nil && srv.ID != skip && srv.NodeID == id && !isDedicated(srv) {
+					sharedUsed += srv.VCPU
+				}
+			}
+			if left := CPU(s.sharedCPU(n) - sharedUsed); milli(want.VCPU) > milli(left) {
+				reasons = append(reasons, fmt.Sprintf("%s: %s shared vCPU left outside the dedicated cores", label, FmtCPU(max(left, 0))))
+				continue
+			}
+		}
 		src, why := s.pickSource(pool, pn, n, want.StorageGB, skip, in)
 		if src == "" {
 			reasons = append(reasons, label+": "+why)
 			continue
 		}
-		fits = append(fits, fit{Placement{id, src}, poolLeft.Minus(cpuMem)})
+		fits = append(fits, fit{Placement{id, src, cores}, poolLeft.Minus(cpuMem)})
 	}
 	if len(fits) == 0 {
 		if len(reasons) == 0 {
@@ -682,4 +761,18 @@ func firstNonEmpty(v ...string) string {
 		}
 	}
 	return ""
+}
+
+func removeInts(from, drop []int) []int {
+	d := map[int]bool{}
+	for _, v := range drop {
+		d[v] = true
+	}
+	var out []int
+	for _, v := range from {
+		if !d[v] {
+			out = append(out, v)
+		}
+	}
+	return out
 }
