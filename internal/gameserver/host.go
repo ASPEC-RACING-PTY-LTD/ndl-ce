@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/no-dal/ndl-ce/internal/iojail"
+	"github.com/no-dal/ndl-ce/internal/storage"
 )
 
 // Host is every host-side game server operation: containers, the server
@@ -103,6 +104,8 @@ type LocalHost struct {
 	SyncFetch  WorkshopFetcher
 	SyncNow    func() time.Time
 	SyncInline bool
+	// Quota, when set, replaces the sized-folder helper (tests).
+	Quota *storage.Directory
 
 	mu       sync.Mutex
 	progress map[string]ProgressFunc
@@ -130,6 +133,9 @@ func (h *LocalHost) jail(id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if err := h.mountQuota(context.Background(), id); err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", err
 	}
@@ -143,9 +149,12 @@ func (h *LocalHost) backupPath(id, backupID string) (string, error) {
 	return filepath.Join(h.RT.Root, "game-backups", id, backupID+".tar.gz"), nil
 }
 
-func (h *LocalHost) EnsureData(_ context.Context, id string) (string, error) {
+func (h *LocalHost) EnsureData(ctx context.Context, id string) (string, error) {
 	if !ValidHostID(id) {
 		return "", fmt.Errorf("game server id is invalid")
+	}
+	if err := h.mountQuota(ctx, id); err != nil {
+		return "", err
 	}
 	return h.RT.EnsureData(id)
 }
@@ -160,6 +169,9 @@ func (h *LocalHost) RemoveData(ctx context.Context, id string) error {
 		if _, err := h.RT.dbRemove(ctx, id, c, true); err != nil {
 			return err
 		}
+	}
+	if err := h.releaseQuota(ctx, id); err != nil {
+		return err
 	}
 	return os.RemoveAll(dir)
 }
@@ -198,6 +210,9 @@ func (h *LocalHost) Install(ctx context.Context, srv Server, tmpl Template, prog
 		delete(h.progress, srv.ID)
 		h.mu.Unlock()
 	}()
+	if err := h.mountQuota(ctx, srv.ID); err != nil {
+		return err
+	}
 	return h.RT.Install(ctx, srv, tmpl)
 }
 
@@ -219,6 +234,9 @@ func (h *LocalHost) Start(ctx context.Context, spec RunSpec) (string, error) {
 		} else {
 			spec.ReadOnly = []ReadOnlyMount{{Host: items, Rel: SyncItemsRel}}
 		}
+	}
+	if err := h.mountQuota(ctx, spec.ID); err != nil {
+		return "", err
 	}
 	spec.Networks = h.RT.dbNetworksFor(ctx, spec.ID)
 	spec.Mounts = h.RT.dbMountsFor(spec.ID)

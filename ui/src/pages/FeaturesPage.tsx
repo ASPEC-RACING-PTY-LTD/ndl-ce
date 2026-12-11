@@ -65,6 +65,7 @@ const CATEGORY: Record<string, string> = {
   "advanced-network": "Network",
   "advanced-storage": "Storage",
   automation: "Operations",
+  hosting: "Operations",
   clustering: "Operations",
   ai: "Intelligence",
   integrations: "Catalog",

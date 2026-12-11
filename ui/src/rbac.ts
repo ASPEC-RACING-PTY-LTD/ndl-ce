@@ -39,6 +39,7 @@ const ADMIN_PERMS = [
   "gameserver.reinstall", "gameserver.delete", "gameserver.admin",
   "cloudflare.read", "cloudflare.manage", "search.manage",
   "ddos.read", "ddos.manage",
+  "hosting.read", "hosting.manage",
   "helix.kill", "databases.manage",
 ];
 

@@ -13828,6 +13828,745 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+  /hosting/overview:
+    get:
+      operationId: hostingOverview
+      summary: Hosting Provider Integration overview: pools with physical, reserved, allocatable, committed, pending and remaining capacity, nodes, integration and server counts, tasks awaiting approval, failing webhooks and recent activity. Requires hosting.read. Answers enabled=false when the feature is off.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/meta:
+    get:
+      operationId: hostingMeta
+      summary: Integration scopes, webhook events, workload types, error codes and limitations. Requires hosting.read.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/settings:
+    get:
+      operationId: hostingGetSettings
+      summary: Hosting settings: host reserve, public address, task timeout, alert threshold and whether webhooks may target private addresses. Requires hosting.read.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    put:
+      operationId: hostingPutSettings
+      summary: Change hosting settings. A larger host reserve is refused when an existing pool would no longer fit. Requires hosting.manage.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/nodes:
+    get:
+      operationId: hostingNodes
+      summary: Per-node accounting: physical capacity, host reserve, other workloads, pool allocations and committed managed servers. Requires hosting.read.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/templates:
+    get:
+      operationId: hostingAdminTemplates
+      summary: Game templates with the pools and integrations they are offered through. Requires hosting.read.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/integrations:
+    get:
+      operationId: hostingListIntegrations
+      summary: List hosting integrations with usage and active key counts. Requires hosting.read.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      operationId: hostingCreateIntegration
+      summary: Create a hosting integration with its pools, templates, permissions, quotas, rate limit, IP allow-list and capacity-shortage policy. Requires hosting.manage.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "201":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/integrations/{id}:
+    get:
+      operationId: hostingGetIntegration
+      summary: One integration with its keys (masked), webhooks and activity. Requires hosting.read.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    put:
+      operationId: hostingUpdateIntegration
+      summary: Change an integration. A pool it still has servers in cannot be removed. Requires hosting.manage.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    delete:
+      operationId: hostingDeleteIntegration
+      summary: Delete an integration with no servers. Requires hosting.manage.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/integrations/{id}/status:
+    post:
+      operationId: hostingSetIntegrationStatus
+      summary: Activate or deactivate an integration. Servers are not changed. Requires hosting.manage.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/integrations/{id}/test:
+    post:
+      operationId: hostingTestIntegration
+      summary: Connection test: checks keys, permissions, runtime, pools, templates, capacity and webhook URLs. Creates, reserves and sends nothing. Requires hosting.read.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/integrations/{id}/docs:
+    get:
+      operationId: hostingDocs
+      summary: Integration documentation (Markdown) and its OpenAPI description. Requires hosting.read.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/integrations/{id}/docs/export:
+    get:
+      operationId: hostingDocsExport
+      summary: Download the documentation package (README, OpenAPI, examples) as a zip. It never contains a key or secret. Requires hosting.read.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+  /hosting/integrations/{id}/credentials:
+    get:
+      operationId: hostingListCredentials
+      summary: List an integration's API keys (masked). Requires hosting.read.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      operationId: hostingCreateCredential
+      summary: Create an API key with scopes and optional expiry. The key is returned once and only its hash is stored. Requires hosting.credentials.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "201":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/credentials/{cid}/rotate:
+    post:
+      operationId: hostingRotateCredential
+      summary: Replace a key with a new one; the old key keeps working for the grace period. The new key is returned once. Requires hosting.credentials.
+      parameters:
+        - name: cid
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "201":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/credentials/{cid}/revoke:
+    post:
+      operationId: hostingRevokeCredential
+      summary: Revoke a key at once. Servers are not affected. Requires hosting.credentials.
+      parameters:
+        - name: cid
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/integrations/{id}/webhooks:
+    get:
+      operationId: hostingListWebhooks
+      summary: List an integration's webhooks. Requires hosting.read.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      operationId: hostingCreateWebhook
+      summary: Add a webhook. The URL must be https and public unless private targets are allowed; the signing secret is returned once. Requires hosting.manage.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "201":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/webhooks/{wid}:
+    put:
+      operationId: hostingUpdateWebhook
+      summary: Change a webhook's URL, events or active state, or rotate its signing secret. Requires hosting.manage.
+      parameters:
+        - name: wid
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    delete:
+      operationId: hostingDeleteWebhook
+      summary: Delete a webhook. Requires hosting.manage.
+      parameters:
+        - name: wid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/webhooks/{wid}/test:
+    post:
+      operationId: hostingTestWebhook
+      summary: Send one signed webhook.test delivery now and report the answer. Requires hosting.manage.
+      parameters:
+        - name: wid
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/deliveries:
+    get:
+      operationId: hostingListDeliveries
+      summary: Recent webhook deliveries with attempts and last result. Requires hosting.read.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/deliveries/{did}/retry:
+    post:
+      operationId: hostingRetryDelivery
+      summary: Retry a webhook delivery now. Requires hosting.manage.
+      parameters:
+        - name: did
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/pools:
+    get:
+      operationId: hostingListPools
+      summary: List resource pools with node allocations and usage. Requires hosting.read.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      operationId: hostingCreatePool
+      summary: Create a resource pool. Allocations must fit each node's physical capacity after the host reserve, other workloads and other pools. Requires hosting.manage.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "201":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/pools/{id}:
+    get:
+      operationId: hostingGetPool
+      summary: One resource pool with node allocations and usage. Requires hosting.read.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    put:
+      operationId: hostingUpdatePool
+      summary: Change a pool: nodes, allocations, limits, templates, ports, placement, maintenance and drain. Reductions below existing allocations and removing a node with servers are refused. Requires hosting.manage.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    delete:
+      operationId: hostingDeletePool
+      summary: Delete a pool no integration uses and no server is in. Requires hosting.manage.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/servers:
+    get:
+      operationId: hostingAdminServers
+      summary: List managed servers (integration_id, pool_id and released=1 filter). Requires hosting.read.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/servers/{id}:
+    get:
+      operationId: hostingAdminServer
+      summary: One managed server with measured usage, tasks, activity and backups. Requires hosting.read.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/servers/{id}/resize:
+    post:
+      operationId: hostingAdminResize
+      summary: Resize a managed server as an administrator (no approval needed). Queued as a task. Requires hosting.manage.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "202":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/servers/{id}/{action}:
+    post:
+      operationId: hostingAdminAction
+      summary: Queue start, stop, restart, suspend, resume, reinstall or destroy for a managed server. Destroy needs X-Nodal-Confirm: destroy. Requires hosting.manage.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: action
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "202":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/tasks:
+    get:
+      operationId: hostingListTasks
+      summary: List provisioning tasks (integration_id, server_id and status filters). Requires hosting.read.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/tasks/{id}/approve:
+    post:
+      operationId: hostingApproveTask
+      summary: Approve a task waiting for approval after checking it still fits. Requires hosting.manage.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/tasks/{id}/reject:
+    post:
+      operationId: hostingRejectTask
+      summary: Reject a task waiting for approval. Requires hosting.manage.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /hosting/events:
+    get:
+      operationId: hostingListEvents
+      summary: Hosting activity log (integration_id and server_id filters). Requires hosting.read.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
   /ddos:
     get:
       operationId: getDDoS
@@ -18577,6 +19316,7 @@ components:
             - ai
             - automation
             - ddos
+            - hosting
         title:
           type: string
         enabled:

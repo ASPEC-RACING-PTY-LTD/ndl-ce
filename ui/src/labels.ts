@@ -284,6 +284,9 @@ const PERMISSION_LABELS: Record<string, string> = {
   "cloudflare.host_tunnel": "Manage the host's Cloudflare tunnel",
   "ddos.read": "View DDoS protection",
   "ddos.manage": "Manage DDoS protection",
+  "hosting.read": "View hosting integrations",
+  "hosting.manage": "Manage hosting integrations, pools and managed servers",
+  "hosting.credentials": "Create, rotate and revoke hosting integration keys",
   "helix.manage": "Manage the Helix integration",
   "helix.kill": "Stop Helix with the kill switch",
   "databases.manage": "Manage every game server database",
@@ -331,6 +334,8 @@ export function permissionGroup(id: string): string {
       return "Cloudflare";
     case "ddos":
       return "DDoS protection";
+    case "hosting":
+      return "Hosting integration";
     case "backup":
     case "platform_backup":
       return "Backups";

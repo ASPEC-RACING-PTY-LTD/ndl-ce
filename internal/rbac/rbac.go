@@ -121,6 +121,12 @@ const (
 	CloudflareRead        = "cloudflare.read"
 	CloudflareManage      = "cloudflare.manage"
 	CloudflareCredentials = "cloudflare.credentials"
+	// Hosting provider integration: see integrations, pools and managed
+	// servers; change them and approve resizes; issue, rotate and revoke
+	// integration API keys (owner only by default).
+	HostingRead        = "hosting.read"
+	HostingManage      = "hosting.manage"
+	HostingCredentials = "hosting.credentials"
 	// DDoS protection: see protected targets, traffic and attacks; change
 	// targets, limits, trusted and blocked networks, and ban or unban.
 	DDoSRead   = "ddos.read"
@@ -204,6 +210,7 @@ func (Catalog) PermissionsForRole(role string) []string {
 			GameServerContent, GameServerBackup, GameServerSchedule, GameServerNetwork, GameServerUsers,
 			GameServerReinstall, GameServerDelete, GameServerAdmin,
 			CloudflareRead, CloudflareManage, SearchManage,
+			HostingRead, HostingManage,
 			DDoSRead, DDoSManage,
 			HelixKill, DatabasesManage,
 		}

@@ -14,6 +14,7 @@ import (
 	"connectrpc.com/connect"
 	agentv1 "github.com/no-dal/ndl-ce/gen/nodal/agent/v1"
 	"github.com/no-dal/ndl-ce/internal/gameserver"
+	"github.com/no-dal/ndl-ce/internal/storage"
 )
 
 // Game server actions. The control plane is unprivileged; these are the
@@ -46,6 +47,12 @@ const (
 	gsWorkshopSync    = "workshop-sync"
 	gsBackupScope     = "backup-scope"
 	gsDatabase        = "database"
+	gsDiskLimit       = "disk-limit"
+	gsDiskUsage       = "disk-usage"
+	gsUpdateLimits    = "update-limits"
+	gsUsage           = "usage"
+	gsDataFS          = "data-fs"
+	gsPurgeBackups    = "purge-backups"
 )
 
 // gameSpec carries the typed arguments for every game server action.
@@ -66,6 +73,12 @@ type gameSpec struct {
 	// Scope, when set, replaces the backup scope; absent, it is read.
 	Scope *gameserver.BackupScope `json:"scope,omitempty"`
 	DB    *gameserver.DBCall      `json:"db,omitempty"`
+	// Bytes and Live are the disk-limit arguments.
+	Bytes int64 `json:"bytes,omitempty"`
+	Live  bool  `json:"live,omitempty"`
+	// CPUs and NoSwap are the update-limits arguments (with Bytes).
+	CPUs   int  `json:"cpus,omitempty"`
+	NoSwap bool `json:"no_swap,omitempty"`
 }
 
 // gameResult is the JSON result of a game server action.
@@ -83,6 +96,9 @@ type gameResult struct {
 	Sync     *gameserver.SyncReply   `json:"sync,omitempty"`
 	Scope    *gameserver.BackupScope `json:"scope,omitempty"`
 	DB       *gameserver.DBReply     `json:"db,omitempty"`
+	Disk     *storage.SizedDirUsage  `json:"disk,omitempty"`
+	Usage    *gameserver.ServerUsage `json:"usage,omitempty"`
+	FS       *gameserver.FSTotals    `json:"fs,omitempty"`
 }
 
 // gameProgress is the latest install phase per server, read by the
@@ -128,6 +144,13 @@ func (h *Handler) execGameServer(ctx context.Context, m *agentv1.GameServer) (*c
 		}
 		return connect.NewResponse(&agentv1.ExecuteResponse{Ok: true, Message: action, ResultJson: mustJSON(gameResult{})}), nil
 	}
+	if action == gsDataFS {
+		fs, err := h.gameHost().DataFS(ctx)
+		if err != nil {
+			return nil, gameErr(err)
+		}
+		return connect.NewResponse(&agentv1.ExecuteResponse{Ok: true, Message: action, ResultJson: mustJSON(gameResult{FS: &fs})}), nil
+	}
 	if !gameserver.ValidHostID(id) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("game server id is invalid"))
 	}
@@ -145,6 +168,20 @@ func (h *Handler) execGameServer(ctx context.Context, m *agentv1.GameServer) (*c
 		res.Dir, err = host.EnsureData(ctx, id)
 	case gsRemoveData:
 		err = host.RemoveData(ctx, id)
+	case gsPurgeBackups:
+		err = host.PurgeBackups(ctx, id)
+	case gsDiskLimit:
+		err = host.SetDiskLimit(ctx, id, spec.Bytes, spec.Live)
+	case gsDiskUsage:
+		var u storage.SizedDirUsage
+		u, err = host.DiskUsage(ctx, id)
+		res.Disk = &u
+	case gsUpdateLimits:
+		err = host.UpdateLimits(ctx, id, spec.CPUs, spec.Bytes, spec.NoSwap)
+	case gsUsage:
+		var u gameserver.ServerUsage
+		u, err = host.Usage(ctx, id)
+		res.Usage = &u
 	case gsInstall:
 		if spec.Server == nil || spec.Template == nil || spec.Server.ID != id {
 			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("install needs the server and template"))

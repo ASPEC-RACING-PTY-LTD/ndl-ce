@@ -62,6 +62,7 @@ type Memory struct {
 	savedScripts       map[string]SavedScript
 	deploy             *deployMem
 	auto               *autoMem
+	hosting            *hostingMem
 	uptimeMonitors     map[string]UptimeMonitor
 	uptimeEvents       []UptimeEvent
 	cfCreds            map[string]CloudflareCredential

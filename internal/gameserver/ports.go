@@ -183,3 +183,65 @@ func SortedPortKeys(m map[string]string) []string {
 	sort.Strings(out)
 	return out
 }
+
+// PortRange is an inclusive host port range; a zero range allows any port.
+type PortRange struct{ From, To int }
+
+func (r PortRange) allows(port int) bool {
+	if r.From <= 0 && r.To <= 0 {
+		return true
+	}
+	return port >= r.From && port <= r.To
+}
+
+// AllocatePortsInRange is AllocatePorts with every host port kept inside
+// the range for its protocol. The set still moves as one, so derived ports
+// keep their offsets.
+func AllocatePortsInRange(t Template, used map[string]string, probe PortProbe, hostNetwork bool, tcp, udp PortRange) (PortPlan, error) {
+	if len(t.DefaultPorts) == 0 {
+		return PortPlan{Env: map[string]string{}}, nil
+	}
+	inRange := func(plan PortPlan) bool {
+		for _, p := range plan.Ports {
+			r := tcp
+			if p.Protocol == "udp" {
+				r = udp
+			}
+			if !r.allows(HostPortOf(p)) {
+				return false
+			}
+		}
+		return true
+	}
+	lowest := t.DefaultPorts[0].ContainerPort
+	for _, p := range t.DefaultPorts {
+		if p.ContainerPort < lowest {
+			lowest = p.ContainerPort
+		}
+	}
+	start := 1
+	for _, r := range []PortRange{tcp, udp} {
+		if r.From > 0 && (start == 1 || r.From < start) {
+			start = r.From
+		}
+	}
+	end := 65535
+	if tcp.To > 0 || udp.To > 0 {
+		end = max(tcp.To, udp.To)
+	}
+	// Try the defaults first when they already fit, then walk the range.
+	if plan, ok := tryDelta(t, 0, used, probe, hostNetwork); ok && inRange(plan) {
+		return plan, nil
+	}
+	for base := start; base <= end; base++ {
+		delta := base - lowest
+		if delta == 0 {
+			continue
+		}
+		plan, ok := tryDelta(t, delta, used, probe, hostNetwork)
+		if ok && inRange(plan) {
+			return plan, nil
+		}
+	}
+	return PortPlan{}, fmt.Errorf("no free ports for %s are left in the pool's port range", t.Name)
+}

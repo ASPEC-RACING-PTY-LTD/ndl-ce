@@ -194,6 +194,9 @@ type RunSpec struct {
 	// Mounts are extra host folders at absolute paths (its database's
 	// socket folder). Set by the agent itself, never by the caller.
 	Mounts []BindMount `json:"-"`
+	// NoSwap caps memory plus swap at MemoryBytes, so the server cannot
+	// use swap beyond the RAM it was sold. Hosted servers set it.
+	NoSwap bool `json:",omitempty"`
 }
 
 // ReadOnlyMount is a host folder shown read-only inside a game server.
@@ -259,6 +262,9 @@ func (r *Runtime) Start(ctx context.Context, spec RunSpec) (string, error) {
 	}
 	if spec.MemoryBytes > 0 {
 		args = append(args, "--memory", strconv.FormatInt(spec.MemoryBytes, 10))
+		if spec.NoSwap {
+			args = append(args, "--memory-swap", strconv.FormatInt(spec.MemoryBytes, 10))
+		}
 	}
 	if spec.CPUs > 0 {
 		args = append(args, "--cpus", strconv.Itoa(spec.CPUs))

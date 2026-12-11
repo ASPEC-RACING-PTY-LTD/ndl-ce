@@ -14,6 +14,7 @@ import (
 	"connectrpc.com/connect"
 	agentv1 "github.com/no-dal/ndl-ce/gen/nodal/agent/v1"
 	"github.com/no-dal/ndl-ce/internal/gameserver"
+	"github.com/no-dal/ndl-ce/internal/storage"
 )
 
 // GameHost is the control plane's gameserver.Host: every operation runs in
@@ -26,6 +27,7 @@ type GameHost struct {
 }
 
 var _ gameserver.Host = GameHost{}
+var _ gameserver.HostedOps = GameHost{}
 
 func (g GameHost) call(ctx context.Context, action, id string, spec gameSpec, data []byte) (gameResult, error) {
 	raw, err := json.Marshal(spec)
@@ -70,6 +72,58 @@ func (g GameHost) EnsureData(ctx context.Context, id string) (string, error) {
 func (g GameHost) RemoveData(ctx context.Context, id string) error {
 	_, err := g.call(ctx, gsRemoveData, id, gameSpec{}, nil)
 	return err
+}
+
+// SetDiskLimit creates or changes the hard size limit of the server's data
+// folder (gameserver.DiskQuota).
+func (g GameHost) SetDiskLimit(ctx context.Context, id string, bytes int64, live bool) error {
+	_, err := g.call(ctx, gsDiskLimit, id, gameSpec{Bytes: bytes, Live: live}, nil)
+	return err
+}
+
+// DiskUsage reports the data folder's limit and usage.
+func (g GameHost) DiskUsage(ctx context.Context, id string) (storage.SizedDirUsage, error) {
+	res, err := g.call(ctx, gsDiskUsage, id, gameSpec{}, nil)
+	if err != nil {
+		return storage.SizedDirUsage{}, err
+	}
+	if res.Disk == nil {
+		return storage.SizedDirUsage{}, nil
+	}
+	return *res.Disk, nil
+}
+
+// UpdateLimits changes a running server's CPU and memory limits.
+func (g GameHost) UpdateLimits(ctx context.Context, id string, cpus int, memoryBytes int64, noSwap bool) error {
+	_, err := g.call(ctx, gsUpdateLimits, id, gameSpec{CPUs: cpus, Bytes: memoryBytes, NoSwap: noSwap}, nil)
+	return err
+}
+
+// Usage measures a running server.
+func (g GameHost) Usage(ctx context.Context, id string) (gameserver.ServerUsage, error) {
+	res, err := g.call(ctx, gsUsage, id, gameSpec{}, nil)
+	if err != nil || res.Usage == nil {
+		return gameserver.ServerUsage{}, err
+	}
+	return *res.Usage, nil
+}
+
+// PurgeBackups removes a destroyed server's backup folder.
+func (g GameHost) PurgeBackups(ctx context.Context, id string) error {
+	_, err := g.call(ctx, gsPurgeBackups, id, gameSpec{}, nil)
+	return err
+}
+
+// DataFS reports the game data filesystem's size and use.
+func (g GameHost) DataFS(ctx context.Context) (gameserver.FSTotals, error) {
+	res, err := g.call(ctx, gsDataFS, "", gameSpec{}, nil)
+	if err != nil {
+		return gameserver.FSTotals{}, err
+	}
+	if res.FS == nil {
+		return gameserver.FSTotals{}, fmt.Errorf("the agent did not report the data filesystem")
+	}
+	return *res.FS, nil
 }
 
 // Install runs the install in the agent and polls its progress while it

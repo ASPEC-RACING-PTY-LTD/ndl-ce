@@ -50,6 +50,7 @@ export const PALETTE_ACTIONS: PaletteAction[] = [
   { id: "oci", label: "OCI Containers", href: "/oci", keywords: ["compose", "multi-container", "oci", "containerd", "group", "stack"] },
   { id: "docker", label: "Docker", href: "/docker", keywords: ["docker", "compose", "container", "engine", "uptime", "health"] },
   { id: "edge", label: "Edge forwarding", href: "/network/edge", keywords: ["edge", "vps", "relay", "forward", "port forward", "wireguard", "tunnel", "public ip", "proxy", "home server"] },
+  { id: "hosting", label: "Hosting Provider Integration", href: "/hosting", feature: "hosting", keywords: ["hosting", "provider", "integration", "pool", "resource pool", "billing", "panel", "whmcs", "provision", "api key", "webhook", "reseller"] },
   { id: "ddos", label: "DDoS Protection", href: "/network/ddos", feature: "ddos", keywords: ["ddos", "dos", "flood", "attack", "firewall", "ban", "block", "rate limit", "nftables", "protection"] },
   { id: "cloudflare", label: "Cloudflare", href: "/network/cloudflare", feature: "cloudflare", keywords: ["cloudflare", "tunnel", "dns", "hostname", "domain", "publish", "cloudflared"] },
   { id: "codehold", label: "CodeHold", href: "/codehold", feature: "codehold", keywords: ["codehold", "runner", "actions", "ci", "build", "cli", "ch"] },

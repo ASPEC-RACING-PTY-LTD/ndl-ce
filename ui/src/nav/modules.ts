@@ -192,6 +192,15 @@ export const NAV_MODULES: NavModule[] = [
     capability: "automation",
   },
   {
+    id: "hosting",
+    href: "/hosting",
+    label: "Hosting",
+    group: "Operations",
+    match: (p) => p === "/hosting" || p.startsWith("/hosting/"),
+    capability: "hosting",
+    permission: "hosting.read",
+  },
+  {
     id: "ask",
     href: "/ask",
     label: "Ask",
@@ -296,6 +305,14 @@ export const CAPABILITIES: Capability[] = [
       "Flows that react to events, schedules and webhooks and drive Workloads, Backups, Docker and saved scripts. Disabling it pauses every flow and deletes none.",
     featureId: "automation",
     modules: ["automation"],
+  },
+  {
+    id: "hosting",
+    title: "Hosting Provider Integration",
+    summary:
+      "Connect external hosting platforms to NDL-CE for automated server provisioning, isolated resource pools, infrastructure management and secure API-driven operations. Disabling it blocks the integration API and pauses its tasks and webhooks; servers keep running and nothing is deleted.",
+    featureId: "hosting",
+    modules: ["hosting"],
   },
   {
     id: "ai",

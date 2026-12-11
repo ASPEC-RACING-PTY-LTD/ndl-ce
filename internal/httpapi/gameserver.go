@@ -581,6 +581,9 @@ func (s *Server) startGame(ctx context.Context, rt gameserver.Host, row *appdb.G
 		// server cannot add one of its own. Mounted on every start, so
 		// turning sync on later needs no restart.
 		WorkshopSync: gameserver.WorkshopSyncSupported(tmpl),
+		// A server sold through a hosting integration gets exactly the RAM
+		// it was sold: swap is never extra memory.
+		NoSwap: s.hostedGame(ctx, row.ClusterID, row.ID) != nil,
 	})
 	if err != nil {
 		return err
@@ -644,8 +647,16 @@ func (s *Server) gameServerDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if s.refuseHostedChange(w, r.Context(), row, "deleted") {
+		return
+	}
 	_ = s.gameHost().Kill(r.Context(), row.ID)
 	_ = s.gameHost().RemoveData(r.Context(), row.ID)
+	// The backup rows go with the server, so the archives would be
+	// unreachable leftovers.
+	if ops := s.hostedOps(); ops != nil {
+		_ = ops.PurgeBackups(r.Context(), row.ID)
+	}
 	s.removeWorkshopSync(r.Context(), row.ID)
 	if err := s.Store.DeleteGameServer(r.Context(), p.User.ClusterID, row.ID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())

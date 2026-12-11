@@ -42,6 +42,7 @@ import { StorePage } from "./pages/StorePage";
 import { AutomationPage } from "./pages/AutomationPage";
 import { UsersArea } from "./iam/UsersArea";
 import { AutomationHome } from "./pages/automation/AutomationHome";
+import { hostingPage } from "./hosting/HostingRoutes";
 import { NotificationsPage } from "./pages/NotificationsPage";
 import { FlowEditorPage } from "./pages/automation/FlowEditorPage";
 import { RunPage } from "./pages/automation/RunPage";
@@ -380,6 +381,10 @@ function matchPage(path: string) {
   }
   if (path === "/store") {
     return <StorePage />;
+  }
+  const hosting = hostingPage(path);
+  if (hosting) {
+    return hosting;
   }
   if (path === "/automation") {
     return <AutomationHome />;

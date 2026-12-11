@@ -1,0 +1,312 @@
+package hosting
+
+import (
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/no-dal/ndl-ce/internal/appdb"
+)
+
+func testSnap(nodes ...Node) *Snapshot {
+	s := &Snapshot{Nodes: map[string]Node{}}
+	for _, n := range nodes {
+		n.Known, n.GameCapable = true, true
+		s.Nodes[n.ID] = n
+	}
+	return s
+}
+
+func integ(pools ...string) appdb.HostingIntegration {
+	return appdb.HostingIntegration{ID: "int_a", Spec: appdb.HostingIntegrationSpec{PoolIDs: pools}}
+}
+
+func placeAll(t *testing.T, s *Snapshot, in appdb.HostingIntegration, pool appdb.HostingPool, want Resources, n int) int {
+	t.Helper()
+	ok := 0
+	for i := 0; i < n; i++ {
+		node, err := s.Place(PlaceInput{Integration: in, Pool: pool, Want: want})
+		if err != nil {
+			continue
+		}
+		ok++
+		s.Servers = append(s.Servers, appdb.HostingServer{ID: string(rune('a' + i)), IntegrationID: in.ID, PoolID: pool.ID, NodeID: node,
+			Status: appdb.HostingServerRunning, VCPU: want.VCPU, MemoryMB: want.MemoryMB, StorageGB: want.StorageGB})
+	}
+	return ok
+}
+
+// The spec's worked example: 64 GB allocatable fits exactly eight 8 GB
+// servers; the ninth is refused even though the host has more RAM.
+func TestSixtyFourGBFitsExactlyEightServers(t *testing.T) {
+	s := testSnap(Node{ID: "n1", Physical: Resources{VCPU: 64, MemoryMB: 128 * 1024, StorageGB: 4000}})
+	pool := appdb.HostingPool{ID: "p1", Name: "p1", Spec: appdb.HostingPoolSpec{
+		Nodes: []appdb.HostingPoolNode{{NodeID: "n1", VCPU: 32, MemoryMB: 64 * 1024, StorageGB: 1000, Status: "active"}}}}
+	if err := s.ValidatePool(pool); err != nil {
+		t.Fatalf("pool should be valid: %v", err)
+	}
+	s.Pools = []appdb.HostingPool{pool}
+	in := integ("p1")
+	want := Resources{VCPU: 2, MemoryMB: 8 * 1024, StorageGB: 20}
+	if got := placeAll(t, s, in, pool, want, 8); got != 8 {
+		t.Fatalf("placed %d of 8", got)
+	}
+	_, err := s.Place(PlaceInput{Integration: in, Pool: pool, Want: want})
+	if err == nil || err.Code != CodeCapacity {
+		t.Fatalf("ninth server: want capacity_unavailable, got %v", err)
+	}
+	u := s.PoolUsage(pool)
+	if u.Remaining.MemoryMB != 0 || u.Committed.MemoryMB != 64*1024 || u.Servers != 8 {
+		t.Fatalf("usage %+v", u)
+	}
+	// A smaller server still fits in the unused CPU/disk? No: memory is full.
+	if _, err := s.Place(PlaceInput{Integration: in, Pool: pool, Want: Resources{1, 128, 1}}); err == nil {
+		t.Fatal("no memory is left, yet a server was placed")
+	}
+}
+
+func TestPoolReserveAndHostReserve(t *testing.T) {
+	s := testSnap(Node{ID: "n1", Physical: Resources{VCPU: 16, MemoryMB: 32768, StorageGB: 500}})
+	s.Settings.HostReserveMemoryMB = 4096
+	// Physical 32 GB minus 4 GB host reserve leaves 28 GB to allocate.
+	big := appdb.HostingPool{ID: "p1", Name: "p1", Spec: appdb.HostingPoolSpec{Nodes: []appdb.HostingPoolNode{{NodeID: "n1", VCPU: 8, MemoryMB: 30000, StorageGB: 100}}}}
+	if err := s.ValidatePool(big); err == nil || err.Code != CodeCapacity {
+		t.Fatalf("pool larger than physical-minus-reserve accepted: %v", err)
+	}
+	pool := appdb.HostingPool{ID: "p1", Name: "p1", Spec: appdb.HostingPoolSpec{ReserveMemoryMB: 4096,
+		Nodes: []appdb.HostingPoolNode{{NodeID: "n1", VCPU: 8, MemoryMB: 16384, StorageGB: 100}}}}
+	if err := s.ValidatePool(pool); err != nil {
+		t.Fatal(err)
+	}
+	s.Pools = []appdb.HostingPool{pool}
+	if got := placeAll(t, s, integ("p1"), pool, Resources{1, 4096, 10}, 10); got != 3 {
+		t.Fatalf("pool reserve of 4 GB leaves 12 GB: want 3 servers of 4 GB, got %d", got)
+	}
+}
+
+func TestNoDoubleCountingAcrossPoolsAndWorkloads(t *testing.T) {
+	s := testSnap(Node{ID: "n1", Physical: Resources{VCPU: 16, MemoryMB: 32768, StorageGB: 500}, External: Resources{VCPU: 4, MemoryMB: 8192, StorageGB: 100}})
+	a := appdb.HostingPool{ID: "a", Name: "a", Spec: appdb.HostingPoolSpec{Nodes: []appdb.HostingPoolNode{{NodeID: "n1", VCPU: 6, MemoryMB: 12288, StorageGB: 200}}}}
+	if err := s.ValidatePool(a); err != nil {
+		t.Fatal(err)
+	}
+	s.Pools = []appdb.HostingPool{a}
+	// 32-8 external = 24 GB; pool a holds 12, so pool b can have at most 12.
+	b := appdb.HostingPool{ID: "b", Name: "b", Spec: appdb.HostingPoolSpec{Nodes: []appdb.HostingPoolNode{{NodeID: "n1", VCPU: 6, MemoryMB: 12289, StorageGB: 100}}}}
+	if err := s.ValidatePool(b); err == nil {
+		t.Fatal("second pool double-counted memory")
+	}
+	b.Spec.Nodes[0].MemoryMB = 12288
+	if err := s.ValidatePool(b); err != nil {
+		t.Fatal(err)
+	}
+	// Grow the unmanaged workloads: placement must notice the node itself is full.
+	s.Pools = append(s.Pools, b)
+	n := s.Nodes["n1"]
+	n.External.MemoryMB = 26000 // 32768-26000 leaves 6768 MB < 8192
+	s.Nodes["n1"] = n
+	if _, err := s.Place(PlaceInput{Integration: integ("a"), Pool: a, Want: Resources{1, 8192, 10}}); err == nil {
+		t.Fatal("placed past the node's physical memory after other workloads grew")
+	}
+}
+
+func TestShrinkBelowAllocationsRejectedAndNodeRemovalBlocked(t *testing.T) {
+	s := testSnap(Node{ID: "n1", Physical: Resources{VCPU: 16, MemoryMB: 32768, StorageGB: 500}}, Node{ID: "n2", Physical: Resources{VCPU: 16, MemoryMB: 32768, StorageGB: 500}})
+	pool := appdb.HostingPool{ID: "p", Name: "p", Spec: appdb.HostingPoolSpec{Nodes: []appdb.HostingPoolNode{
+		{NodeID: "n1", VCPU: 8, MemoryMB: 16384, StorageGB: 100}, {NodeID: "n2", VCPU: 8, MemoryMB: 16384, StorageGB: 100}}}}
+	s.Pools = []appdb.HostingPool{pool}
+	s.Servers = []appdb.HostingServer{{ID: "s1", PoolID: "p", NodeID: "n2", Status: appdb.HostingServerRunning, VCPU: 2, MemoryMB: 8192, StorageGB: 50}}
+	shrunk := pool
+	shrunk.Spec.Nodes = []appdb.HostingPoolNode{pool.Spec.Nodes[0], {NodeID: "n2", VCPU: 8, MemoryMB: 4096, StorageGB: 100}}
+	if err := s.ValidatePool(shrunk); err == nil || err.Code != CodeConflict {
+		t.Fatalf("shrink below allocations: %v", err)
+	}
+	removed := pool
+	removed.Spec.Nodes = pool.Spec.Nodes[:1]
+	if err := s.ValidatePool(removed); err == nil || err.Code != CodeConflict {
+		t.Fatalf("removing a node with servers: %v", err)
+	}
+	drained := pool
+	drained.Spec.Nodes = []appdb.HostingPoolNode{pool.Spec.Nodes[0], {NodeID: "n2", VCPU: 8, MemoryMB: 16384, StorageGB: 100, Status: "draining"}}
+	if err := s.ValidatePool(drained); err != nil {
+		t.Fatal(err)
+	}
+	s.Pools = []appdb.HostingPool{drained}
+	node, err := s.Place(PlaceInput{Integration: integ("p"), Pool: drained, Want: Resources{1, 1024, 5}})
+	if err != nil || node != "n1" {
+		t.Fatalf("draining node took a new server: %s %v", node, err)
+	}
+	// A server on a draining node can still be resized in place.
+	srv := s.Servers[0]
+	if node, err := s.Place(PlaceInput{Integration: integ("p"), Pool: drained, Want: Resources{2, 12288, 50}, Replace: &srv}); err != nil || node != "n2" {
+		t.Fatalf("resize on draining node: %s %v", node, err)
+	}
+}
+
+func TestPlacementStrategies(t *testing.T) {
+	phys := Resources{VCPU: 32, MemoryMB: 65536, StorageGB: 1000}
+	s := testSnap(Node{ID: "n1", Name: "n1", Physical: phys}, Node{ID: "n2", Name: "n2", Physical: phys})
+	nodes := []appdb.HostingPoolNode{{NodeID: "n1", VCPU: 16, MemoryMB: 32768, StorageGB: 500}, {NodeID: "n2", VCPU: 16, MemoryMB: 32768, StorageGB: 500}}
+	s.Servers = []appdb.HostingServer{{ID: "x", PoolID: "p", NodeID: "n1", Status: appdb.HostingServerRunning, VCPU: 1, MemoryMB: 4096, StorageGB: 10}}
+	want := Resources{1, 2048, 10}
+	for strategy, expect := range map[string]string{"balanced": "n2", "pack": "n1", "preferred": "n2"} {
+		pool := appdb.HostingPool{ID: "p", Name: "p", Spec: appdb.HostingPoolSpec{Placement: strategy, Nodes: nodes, PreferredNodes: []string{"n2"}}}
+		s.Pools = []appdb.HostingPool{pool}
+		got, err := s.Place(PlaceInput{Integration: integ("p"), Pool: pool, Want: want})
+		if err != nil || got != expect {
+			t.Errorf("%s: got %s %v, want %s", strategy, got, err, expect)
+		}
+	}
+}
+
+func TestIntegrationQuotaAndIsolation(t *testing.T) {
+	s := testSnap(Node{ID: "n1", Physical: Resources{VCPU: 64, MemoryMB: 131072, StorageGB: 2000}})
+	pool := appdb.HostingPool{ID: "p", Name: "p", Spec: appdb.HostingPoolSpec{Nodes: []appdb.HostingPoolNode{{NodeID: "n1", VCPU: 32, MemoryMB: 65536, StorageGB: 1000}}}}
+	s.Pools = []appdb.HostingPool{pool}
+	a := appdb.HostingIntegration{ID: "a", Spec: appdb.HostingIntegrationSpec{PoolIDs: []string{"p"}, MaxServers: 2, MaxMemoryMB: 6000}}
+	b := appdb.HostingIntegration{ID: "b", Spec: appdb.HostingIntegrationSpec{PoolIDs: []string{"other"}}}
+	if _, err := s.Place(PlaceInput{Integration: b, Pool: pool, Want: Resources{1, 1024, 5}}); err == nil || err.Code != CodePermission {
+		t.Fatalf("integration without the pool placed a server: %v", err)
+	}
+	if got := placeAll(t, s, a, pool, Resources{1, 2048, 5}, 5); got != 2 {
+		t.Fatalf("max_servers 2: placed %d", got)
+	}
+	s.Servers = s.Servers[:1]
+	if _, err := s.Place(PlaceInput{Integration: a, Pool: pool, Want: Resources{1, 4096, 5}}); err == nil || err.Code != CodeLimitExceeded {
+		t.Fatalf("memory quota: %v", err)
+	}
+}
+
+func TestResizeReplacesOwnReservation(t *testing.T) {
+	s := testSnap(Node{ID: "n1", Physical: Resources{VCPU: 64, MemoryMB: 131072, StorageGB: 2000}})
+	pool := appdb.HostingPool{ID: "p", Name: "p", Spec: appdb.HostingPoolSpec{Nodes: []appdb.HostingPoolNode{{NodeID: "n1", VCPU: 8, MemoryMB: 16384, StorageGB: 100}}}}
+	s.Pools = []appdb.HostingPool{pool}
+	srv := appdb.HostingServer{ID: "s", IntegrationID: "int_a", PoolID: "p", NodeID: "n1", Status: appdb.HostingServerRunning, VCPU: 4, MemoryMB: 8192, StorageGB: 50}
+	s.Servers = []appdb.HostingServer{srv, {ID: "t", IntegrationID: "int_a", PoolID: "p", NodeID: "n1", Status: appdb.HostingServerRunning, VCPU: 2, MemoryMB: 4096, StorageGB: 20}}
+	if _, err := s.Place(PlaceInput{Integration: integ("p"), Pool: pool, Want: Resources{6, 12288, 80}, Replace: &srv}); err != nil {
+		t.Fatalf("grow to exactly fill: %v", err)
+	}
+	if _, err := s.Place(PlaceInput{Integration: integ("p"), Pool: pool, Want: Resources{6, 12289, 80}, Replace: &srv}); err == nil {
+		t.Fatal("grow past the pool accepted")
+	}
+}
+
+func TestServerBounds(t *testing.T) {
+	pool := appdb.HostingPool{Spec: appdb.HostingPoolSpec{MinMemoryMB: 1024, MaxMemoryMB: 8192, MaxVCPU: 4}}
+	if CheckServerBounds(pool, Resources{1, 512, 5}) == nil || CheckServerBounds(pool, Resources{5, 2048, 5}) == nil ||
+		CheckServerBounds(pool, Resources{0, 2048, 5}) == nil || CheckServerBounds(pool, Resources{2, 2048, 5}) != nil {
+		t.Fatal("bounds")
+	}
+}
+
+func TestKeys(t *testing.T) {
+	full, prefix, hash, err := NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(full, "ndlh_"+prefix+"_") || strings.Contains(hash, full) {
+		t.Fatalf("key format %q", full)
+	}
+	p, secret, ok := SplitKey(full)
+	if !ok || p != prefix || !SecretMatches(secret, hash) || SecretMatches(secret+"x", hash) {
+		t.Fatal("split/match")
+	}
+	if _, _, ok := SplitKey("ndlh_bad"); ok {
+		t.Fatal("malformed key accepted")
+	}
+	if MaskKey(prefix) == full || strings.Contains(MaskKey(prefix), secret) {
+		t.Fatal("mask leaks the secret")
+	}
+	if _, err := NormalizeScopes([]string{"servers.read", "root"}); err == nil {
+		t.Fatal("unknown scope accepted")
+	}
+	eff := EffectiveScopes([]string{ScopeServersRead, ScopeServersCreate}, []string{ScopeServersRead, ScopeServersDestroy})
+	if len(eff) != 1 || eff[0] != ScopeServersRead {
+		t.Fatalf("effective %v", eff)
+	}
+	ips, err := NormalizeIPs([]string{"203.0.113.5", "198.51.100.0/24"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !IPAllowed(ips, "198.51.100.77") || IPAllowed(ips, "203.0.113.6") || !IPAllowed(nil, "1.2.3.4") {
+		t.Fatal("ip allow-list")
+	}
+	if _, err := NormalizeIPs([]string{"not-an-ip"}); err == nil {
+		t.Fatal("bad ip accepted")
+	}
+}
+
+func TestWebhookSignVerifyAndReplay(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	body := []byte(`{"id":"evt_1"}`)
+	h := Sign("whsec_x", now, body)
+	if err := Verify("whsec_x", h, body, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if Verify("whsec_y", h, body, now) == nil || Verify("whsec_x", h, []byte(`{"id":"evt_2"}`), now) == nil {
+		t.Fatal("bad signature accepted")
+	}
+	if Verify("whsec_x", h, body, now.Add(6*time.Minute)) == nil {
+		t.Fatal("stale delivery accepted")
+	}
+	if RetryDelay(1) <= 0 || RetryDelay(10) > 2*time.Hour || RetryDelay(2) <= RetryDelay(1) {
+		t.Fatal("retry delays")
+	}
+	if _, err := NormalizeEvents([]string{"server.provisioned", "bogus"}); err == nil {
+		t.Fatal("unknown event accepted")
+	}
+}
+
+func TestWebhookSSRF(t *testing.T) {
+	for _, u := range []string{"http://example.com/hook", "ftp://example.com", "https://127.0.0.1/x", "https://10.0.0.5/x", "https://[::1]/x",
+		"https://169.254.169.254/latest", "https://user:pw@example.com/x", "https://localhost/x"} {
+		if _, err := ValidateWebhookURL(u, false); err == nil {
+			t.Errorf("%s accepted", u)
+		}
+	}
+	if _, err := ValidateWebhookURL("https://hooks.example.com/ndl", false); err != nil {
+		t.Fatal(err)
+	}
+	for _, ip := range []string{"127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.1", "100.64.0.1", "169.254.1.1", "::1", "fc00::1", "0.0.0.0"} {
+		if !PrivateIP(net.ParseIP(ip)) {
+			t.Errorf("%s not private", ip)
+		}
+	}
+	if PrivateIP(net.ParseIP("8.8.8.8")) {
+		t.Fatal("public ip flagged")
+	}
+	// The client refuses to dial loopback even if a name resolves there.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
+	defer srv.Close()
+	if resp, err := SafeClient(false, 2*time.Second).Get(srv.URL); err == nil {
+		resp.Body.Close()
+		t.Fatal("safe client reached a loopback server")
+	}
+	if resp, err := SafeClient(true, 2*time.Second).Get(srv.URL); err != nil {
+		t.Fatalf("allow-private client: %v", err)
+	} else {
+		resp.Body.Close()
+	}
+}
+
+func TestRateLimiter(t *testing.T) {
+	var l Limiter
+	ok := 0
+	for i := 0; i < 20; i++ {
+		if a, _ := l.Allow("k", 10); a {
+			ok++
+		}
+	}
+	if ok != 10 {
+		t.Fatalf("allowed %d of a 10/min budget", ok)
+	}
+	if a, retry := l.Allow("k", 10); a || retry <= 0 {
+		t.Fatal("no retry-after")
+	}
+	if a, _ := l.Allow("other", 10); !a {
+		t.Fatal("keys share a bucket")
+	}
+}

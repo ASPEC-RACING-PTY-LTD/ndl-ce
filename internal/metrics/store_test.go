@@ -224,7 +224,9 @@ func TestPruneCapsGrowth(t *testing.T) {
 
 func TestHourlyDownsampleDoesNotInventBuckets(t *testing.T) {
 	s := openTestStore(t)
-	base := time.Date(2026, 9, 1, 0, 15, 0, 0, time.UTC)
+	// Recent enough to stay inside the raw retention window; a fixed date
+	// ages out and the samples are pruned before the query.
+	base := time.Now().UTC().Truncate(24 * time.Hour).Add(-48*time.Hour + 15*time.Minute)
 	if err := s.Record(MetricCPUBusyRatio, base, 0.2); err != nil {
 		t.Fatal(err)
 	}

@@ -227,6 +227,14 @@ func TestGameServerLifecycleWithFakeRuntime(t *testing.T) {
 	if res.StatusCode != http.StatusConflict {
 		t.Fatalf("delete without confirm %d", res.StatusCode)
 	}
+	// Backup rows go with the server, so their archives must too.
+	backupDir := filepath.Join(rt.Root, "game-backups", id)
+	if err := os.MkdirAll(backupDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(backupDir, "old.tar.gz"), []byte("x"), 0o640); err != nil {
+		t.Fatal(err)
+	}
 	req, _ = http.NewRequest("POST", ts.URL+"/api/v1/game-servers/"+id+"/delete", strings.NewReader(`{}`))
 	req.Header.Set(confirmHeader, "delete")
 	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: cookie})
@@ -234,6 +242,9 @@ func TestGameServerLifecycleWithFakeRuntime(t *testing.T) {
 	_ = res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("delete %d", res.StatusCode)
+	}
+	if _, err := os.Stat(backupDir); !os.IsNotExist(err) {
+		t.Fatalf("backup archives left behind: %v", err)
 	}
 }
 

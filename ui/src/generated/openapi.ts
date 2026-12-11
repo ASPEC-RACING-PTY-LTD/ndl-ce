@@ -1387,7 +1387,7 @@ export interface RollingUpdatePreview {
 }
 
 export interface Feature {
-  id: "vm" | "ct" | "oci" | "docker" | "gameservers" | "cloudflare" | "caddy" | "nginx" | "codehold" | "gpu" | "k8s" | "distributed_storage" | "ai" | "automation" | "ddos";
+  id: "vm" | "ct" | "oci" | "docker" | "gameservers" | "cloudflare" | "caddy" | "nginx" | "codehold" | "gpu" | "k8s" | "distributed_storage" | "ai" | "automation" | "ddos" | "hosting";
   title: string;
   enabled: boolean;
   installed?: boolean;
@@ -4665,6 +4665,20 @@ export type ClaudeAgentAPIConsolePath = "/api/v1/claude-agent/api/servers/{serve
 
 export type ClaudeAgentAPIRestartPath = "/api/v1/claude-agent/api/servers/{server}/restart";
 
+export type CreateClaudeConnectionPath = "/api/v1/claude-agent/connections";
+
+export type PutClaudeConnectionPath = "/api/v1/claude-agent/connections/{id}";
+
+export type ClaudeConnectionLoginPath = "/api/v1/claude-agent/connections/{id}/login";
+
+export type RestartClaudeConnectionPath = "/api/v1/claude-agent/connections/{id}/restart";
+
+export type RemoveClaudeConnectionPath = "/api/v1/claude-agent/connections/{id}/remove";
+
+export type ClaudeAgentAPIContainersPath = "/api/v1/claude-agent/api/containers";
+
+export type ClaudeAgentAPIExecPath = "/api/v1/claude-agent/api/containers/{container}/exec";
+
 export type ListGameServerPlayersPath = "/api/v1/game-servers/{id}/players";
 
 export type GameServerPlayerActionPath = "/api/v1/game-servers/{id}/players/action";
@@ -5380,6 +5394,64 @@ export type GetStorageScanPath = "/api/v1/storage/scan/{id}";
 export type CancelStorageScanPath = "/api/v1/storage/scan/{id}/cancel";
 
 export type DeleteStorageScanItemsPath = "/api/v1/storage/scan/{id}/delete";
+
+export type HostingOverviewPath = "/api/v1/hosting/overview";
+
+export type HostingMetaPath = "/api/v1/hosting/meta";
+
+export type HostingGetSettingsPath = "/api/v1/hosting/settings";
+
+export type HostingNodesPath = "/api/v1/hosting/nodes";
+
+export type HostingAdminTemplatesPath = "/api/v1/hosting/templates";
+
+export type HostingListIntegrationsPath = "/api/v1/hosting/integrations";
+
+export type HostingGetIntegrationPath = "/api/v1/hosting/integrations/{id}";
+
+export type HostingSetIntegrationStatusPath = "/api/v1/hosting/integrations/{id}/status";
+
+export type HostingTestIntegrationPath = "/api/v1/hosting/integrations/{id}/test";
+
+export type HostingDocsPath = "/api/v1/hosting/integrations/{id}/docs";
+
+export type HostingDocsExportPath = "/api/v1/hosting/integrations/{id}/docs/export";
+
+export type HostingListCredentialsPath = "/api/v1/hosting/integrations/{id}/credentials";
+
+export type HostingRotateCredentialPath = "/api/v1/hosting/credentials/{cid}/rotate";
+
+export type HostingRevokeCredentialPath = "/api/v1/hosting/credentials/{cid}/revoke";
+
+export type HostingListWebhooksPath = "/api/v1/hosting/integrations/{id}/webhooks";
+
+export type HostingUpdateWebhookPath = "/api/v1/hosting/webhooks/{wid}";
+
+export type HostingTestWebhookPath = "/api/v1/hosting/webhooks/{wid}/test";
+
+export type HostingListDeliveriesPath = "/api/v1/hosting/deliveries";
+
+export type HostingRetryDeliveryPath = "/api/v1/hosting/deliveries/{did}/retry";
+
+export type HostingListPoolsPath = "/api/v1/hosting/pools";
+
+export type HostingGetPoolPath = "/api/v1/hosting/pools/{id}";
+
+export type HostingAdminServersPath = "/api/v1/hosting/servers";
+
+export type HostingAdminServerPath = "/api/v1/hosting/servers/{id}";
+
+export type HostingAdminResizePath = "/api/v1/hosting/servers/{id}/resize";
+
+export type HostingAdminActionPath = "/api/v1/hosting/servers/{id}/{action}";
+
+export type HostingListTasksPath = "/api/v1/hosting/tasks";
+
+export type HostingApproveTaskPath = "/api/v1/hosting/tasks/{id}/approve";
+
+export type HostingRejectTaskPath = "/api/v1/hosting/tasks/{id}/reject";
+
+export type HostingListEventsPath = "/api/v1/hosting/events";
 
 export type GetDDoSPath = "/api/v1/ddos";
 

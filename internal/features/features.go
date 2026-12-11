@@ -19,6 +19,7 @@ const (
 	IDAutomation   = "automation"
 	IDDDoS         = "ddos"
 	IDClaudeAgent  = "claude_agent"
+	IDHosting      = "hosting"
 	EnableK8s      = "enable-k8s"
 	DisableConfirm = "disable-feature"
 	// TinyK8sMemoryBytes is the RAM floor for Kubernetes without confirm.
@@ -38,8 +39,9 @@ const (
 	CodeholdReason             = "CodeHold runners is optional. Turning it on lets this node host CodeHold Actions runners, one system container each. Turning it off asks what happens to their containers first."
 	DDoSReason                 = "DDoS Protection is optional. Turning it on filters floods to game servers, workloads and host services on this node's uplink. Turning it off removes the filter rules and keeps your settings."
 	ClaudeAgentReason          = "Claude Agent is optional. Turning it on lets you set up one system container running Claude Code that you chat with from claude.ai; it only reaches the game server folders and actions you grant. Turning it off asks you to remove the container first."
+	HostingReason              = "Hosting Provider Integration is optional. Connect external hosting platforms to NDL-CE for automated server provisioning, isolated resource pools, infrastructure management and secure API-driven operations. Turning it off blocks the integration API and pauses queued tasks and webhooks; servers it created keep running and keep their reservations."
 	CoreInstalledReason        = "Installed with the nodal metapackage."
-	LightBaseReason            = "Fresh install is the nodal metapackage only. GPU, Kubernetes, distributed storage, AI, Docker Management, Game Servers, Cloudflare, Caddy, Nginx, CodeHold runners, DDoS Protection and Claude Agent stay opt-in."
+	LightBaseReason            = "Fresh install is the nodal metapackage only. GPU, Kubernetes, distributed storage, AI, Docker Management, Game Servers, Cloudflare, Caddy, Nginx, CodeHold runners, DDoS Protection, Claude Agent and Hosting Provider Integration stay opt-in."
 )
 
 // Module is one Settings Features row.
@@ -69,6 +71,7 @@ func Catalog() []Module {
 		{ID: IDAutomation, Title: "Automation", SoftwareOnly: true, DefaultReason: AutomationReason},
 		{ID: IDDDoS, Title: "DDoS Protection", SoftwareOnly: true, DefaultReason: DDoSReason},
 		{ID: IDClaudeAgent, Title: "Claude Agent", SoftwareOnly: true, DefaultReason: ClaudeAgentReason},
+		{ID: IDHosting, Title: "Hosting Provider Integration", SoftwareOnly: true, DefaultReason: HostingReason},
 		{ID: IDGPU, Title: "GPU Services", Package: "nodal-feature-gpu", DefaultReason: GPUOptionalReason},
 		{ID: IDK8s, Title: "Kubernetes", Package: "nodal-feature-k8s", RequiresK8sAck: true, DefaultReason: K8sNotStartedReason},
 		{ID: IDDistStorage, Title: "Distributed Storage", Package: "nodal-feature-distributed-storage", DefaultReason: DistStorageReason},

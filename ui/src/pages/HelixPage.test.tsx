@@ -86,6 +86,18 @@ describe("HelixPage", () => {
     expect(grants).toEqual([expect.objectContaining({ machine_id: "m1", caps: ["read", "execute"], protected: true, destructive: false })]);
   });
 
+  it("keeps unsaved machine access when the page reloads its data", async () => {
+    render(<HelixPage />);
+    const exec = await screen.findByLabelText("Execute on app");
+    fireEvent.click(exec);
+    // Creating a credential reloads the view, as the 15 second poll does.
+    fireEvent.click(screen.getByText("Create credential"));
+    await screen.findByText("hlx_secret_once");
+    await waitFor(() => expect(api.getHelix.mock.calls.length).toBeGreaterThan(1));
+    expect((screen.getByLabelText("Execute on app") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("Read on app") as HTMLInputElement).checked).toBe(true);
+  });
+
   it("shows a new credential once and decides approvals", async () => {
     render(<HelixPage />);
     fireEvent.click(await screen.findByText("Create credential"));

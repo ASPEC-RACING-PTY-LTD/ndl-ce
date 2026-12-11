@@ -146,7 +146,7 @@ export function DashboardPage() {
             meta={!poolsLoaded ? "Loading storage" : pools.length ? `${formatBytes(physicalUsedBytes)} used · ${formatBytes(provisionedBytes)} provisioned` : "No pool yet"}
             bar={poolPct}
           />
-          <KpiTile className="is-gpu" icon="monitor" label="GPU" value={node ? (node.gpu_present ? `${node.gpu_count} detected` : "None detected") : "—"} meta={`${networks.length} guest network${networks.length === 1 ? "" : "s"}`} />
+          <KpiTile className="is-gpu" icon="monitor" label="GPU" value={node ? (node.gpu_present ? `${node.gpu_count} detected` : "None detected") : "–"} meta={`${networks.length} guest network${networks.length === 1 ? "" : "s"}`} />
         </div>
         {node && details ? (
           <section id="dash-host-activity" className="panel dash-card dash-activity-panel" aria-labelledby="dash-host-activity-h">
@@ -404,7 +404,7 @@ export function DashboardPage() {
 function clock(when: string): string {
   const d = new Date(when);
   if (Number.isNaN(d.getTime())) {
-    return when || "—";
+    return when || "–";
   }
   const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
   return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${time}`;

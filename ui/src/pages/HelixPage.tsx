@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { confirmAction } from "../confirm";
 import { EmptyState, LoadingState } from "../components/EmptyState";
 import { ErrorNotice } from "../components/ErrorNotice";
@@ -450,7 +450,17 @@ function MachinesPanel({ data, run }: { data: HelixView; run: Run }) {
     return out;
   }, [data.machines]);
   const [grants, setGrants] = useState(initial);
-  useEffect(() => setGrants(initial), [initial]);
+  // Reset to the server's grants only when they really change. The page
+  // polls, and every poll builds a new object; resetting on identity threw
+  // away unsaved edits every 15 seconds (and a click made right after load).
+  const initialKey = JSON.stringify(initial);
+  const applied = useRef(initialKey);
+  useEffect(() => {
+    if (applied.current !== initialKey) {
+      applied.current = initialKey;
+      setGrants(initial);
+    }
+  }, [initialKey, initial]);
   const dirty = JSON.stringify(grants) !== JSON.stringify(initial);
   const set = (id: string, change: Partial<HelixGrant>) => setGrants({ ...grants, [id]: { ...grants[id], ...change } });
   const toggle = (id: string, cap: HelixCap, on: boolean) => {

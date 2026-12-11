@@ -121,10 +121,10 @@ export function hostTiles(m: MetricsResponse | null | undefined, range: MonitorR
   const label = MONITOR_RANGES.find((r) => r.id === range)?.label ?? "";
   const notReady = !m || overall === "stale" || overall === "unavailable";
   const none = loading && !m ? "Collecting" : m && overall !== "available" ? honestStatus(overall) : "Not reported";
-  const fmtPct = (v?: number) => (v == null ? "—" : formatPercent(v));
-  const fmtB = (v?: number) => (v == null ? "—" : formatBytes(v));
-  const fmtR = (v?: number) => (v == null ? "—" : rate(v));
-  const fmtMs = (v?: number) => (v == null ? "—" : ms(v));
+  const fmtPct = (v?: number) => (v == null ? "–" : formatPercent(v));
+  const fmtB = (v?: number) => (v == null ? "–" : formatBytes(v));
+  const fmtR = (v?: number) => (v == null ? "–" : rate(v));
+  const fmtMs = (v?: number) => (v == null ? "–" : ms(v));
   const cpuNow = last(cpuPts);
   const memNow = last(memPts);
 
@@ -158,7 +158,7 @@ export function hostTiles(m: MetricsResponse | null | undefined, range: MonitorR
       stats: [
         ["Average", fmtB(avg(memPts))],
         ["Peak", fmtB(peak(memPts))],
-        ["Free", memNow != null && memTotal ? formatBytes(Math.max(memTotal - memNow, 0)) : "—"],
+        ["Free", memNow != null && memTotal ? formatBytes(Math.max(memTotal - memNow, 0)) : "–"],
       ],
       chart:
         notReady || memPts.length < 2 ? (
@@ -177,8 +177,8 @@ export function hostTiles(m: MetricsResponse | null | undefined, range: MonitorR
       stats: [
         ["Peak in", fmtR(peak(rxPts))],
         ["Peak out", fmtR(peak(txPts))],
-        ["Received", rxPts.length ? formatBytes(sum(rxPts)) : "—"],
-        ["Sent", txPts.length ? formatBytes(sum(txPts)) : "—"],
+        ["Received", rxPts.length ? formatBytes(sum(rxPts)) : "–"],
+        ["Sent", txPts.length ? formatBytes(sum(txPts)) : "–"],
       ],
       chart:
         notReady || rxPts.length < 2 ? (

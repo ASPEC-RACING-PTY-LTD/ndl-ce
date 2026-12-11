@@ -686,6 +686,7 @@ type Store interface {
 	LatestSearchJob(ctx context.Context, clusterID string) (*SearchJob, error)
 
 	AutomationStore
+	HostingStore
 }
 
 // Cluster is the appliance cluster of one.

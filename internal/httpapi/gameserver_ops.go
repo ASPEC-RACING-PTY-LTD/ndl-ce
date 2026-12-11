@@ -907,6 +907,9 @@ func (s *Server) putGameServerNetwork(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if s.refuseHostedChange(w, r.Context(), row, "given other ports") {
+		return
+	}
 	var req struct {
 		Ports []gameserver.Port `json:"ports"`
 	}
@@ -939,6 +942,9 @@ func (s *Server) putGameServerResources(w http.ResponseWriter, r *http.Request) 
 	}
 	row, ok := s.loadGame(w, r, p, "config")
 	if !ok {
+		return
+	}
+	if s.refuseHostedChange(w, r.Context(), row, "resized") {
 		return
 	}
 	var req struct {

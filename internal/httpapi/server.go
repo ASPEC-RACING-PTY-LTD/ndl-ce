@@ -212,6 +212,10 @@ type Server struct {
 	GameHost  gameserver.Host
 	gameLocal *gameserver.LocalHost
 	gameMu    sync.Mutex
+	// hosting is the hosting provider integration's state (hosting.go).
+	hosting hostingState
+	// HostingHTTP replaces the webhook client (tests).
+	HostingHTTP *http.Client
 	// wsync runs live Workshop sync (gameserver_workshop_sync.go).
 	PhysFS inventory.FS
 	// refresh shares live host observations between concurrent reads.
@@ -387,6 +391,46 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/cluster/ha/promote", s.promoteClusterHA)
 	mux.HandleFunc("GET /api/v1/cluster/update", s.getClusterUpdate)
 	mux.HandleFunc("POST /api/v1/cluster/update", s.runClusterUpdate)
+	mux.HandleFunc("GET /api/v1/hosting/overview", s.hostingOverview)
+	mux.HandleFunc("GET /api/v1/hosting/meta", s.hostingMeta)
+	mux.HandleFunc("GET /api/v1/hosting/settings", s.hostingGetSettings)
+	mux.HandleFunc("PUT /api/v1/hosting/settings", s.hostingPutSettings)
+	mux.HandleFunc("GET /api/v1/hosting/nodes", s.hostingNodes)
+	mux.HandleFunc("GET /api/v1/hosting/templates", s.hostingAdminTemplates)
+	mux.HandleFunc("GET /api/v1/hosting/integrations", s.hostingListIntegrations)
+	mux.HandleFunc("POST /api/v1/hosting/integrations", s.hostingCreateIntegration)
+	mux.HandleFunc("GET /api/v1/hosting/integrations/{id}", s.hostingGetIntegration)
+	mux.HandleFunc("PUT /api/v1/hosting/integrations/{id}", s.hostingUpdateIntegration)
+	mux.HandleFunc("POST /api/v1/hosting/integrations/{id}/status", s.hostingSetIntegrationStatus)
+	mux.HandleFunc("DELETE /api/v1/hosting/integrations/{id}", s.hostingDeleteIntegration)
+	mux.HandleFunc("POST /api/v1/hosting/integrations/{id}/test", s.hostingTestIntegration)
+	mux.HandleFunc("GET /api/v1/hosting/integrations/{id}/docs", s.hostingDocs)
+	mux.HandleFunc("GET /api/v1/hosting/integrations/{id}/docs/export", s.hostingDocsExport)
+	mux.HandleFunc("GET /api/v1/hosting/integrations/{id}/credentials", s.hostingListCredentials)
+	mux.HandleFunc("POST /api/v1/hosting/integrations/{id}/credentials", s.hostingCreateCredential)
+	mux.HandleFunc("POST /api/v1/hosting/credentials/{cid}/rotate", s.hostingRotateCredential)
+	mux.HandleFunc("POST /api/v1/hosting/credentials/{cid}/revoke", s.hostingRevokeCredential)
+	mux.HandleFunc("GET /api/v1/hosting/integrations/{id}/webhooks", s.hostingListWebhooks)
+	mux.HandleFunc("POST /api/v1/hosting/integrations/{id}/webhooks", s.hostingCreateWebhook)
+	mux.HandleFunc("PUT /api/v1/hosting/webhooks/{wid}", s.hostingUpdateWebhook)
+	mux.HandleFunc("DELETE /api/v1/hosting/webhooks/{wid}", s.hostingDeleteWebhook)
+	mux.HandleFunc("POST /api/v1/hosting/webhooks/{wid}/test", s.hostingTestWebhook)
+	mux.HandleFunc("GET /api/v1/hosting/deliveries", s.hostingListDeliveries)
+	mux.HandleFunc("POST /api/v1/hosting/deliveries/{did}/retry", s.hostingRetryDelivery)
+	mux.HandleFunc("GET /api/v1/hosting/pools", s.hostingListPools)
+	mux.HandleFunc("POST /api/v1/hosting/pools", s.hostingCreatePool)
+	mux.HandleFunc("GET /api/v1/hosting/pools/{id}", s.hostingGetPool)
+	mux.HandleFunc("PUT /api/v1/hosting/pools/{id}", s.hostingUpdatePool)
+	mux.HandleFunc("DELETE /api/v1/hosting/pools/{id}", s.hostingDeletePool)
+	mux.HandleFunc("GET /api/v1/hosting/servers", s.hostingAdminServers)
+	mux.HandleFunc("GET /api/v1/hosting/servers/{id}", s.hostingAdminServer)
+	mux.HandleFunc("POST /api/v1/hosting/servers/{id}/resize", s.hostingAdminResize)
+	mux.HandleFunc("POST /api/v1/hosting/servers/{id}/{action}", s.hostingAdminAction)
+	mux.HandleFunc("GET /api/v1/hosting/tasks", s.hostingListTasks)
+	mux.HandleFunc("POST /api/v1/hosting/tasks/{id}/approve", s.hostingApproveTask)
+	mux.HandleFunc("POST /api/v1/hosting/tasks/{id}/reject", s.hostingRejectTask)
+	mux.HandleFunc("GET /api/v1/hosting/events", s.hostingListEvents)
+	s.registerHostingAPI(mux)
 	mux.HandleFunc("GET /api/v1/features", s.listFeatures)
 	mux.HandleFunc("POST /api/v1/features/{id}/enable", s.enableFeature)
 	mux.HandleFunc("POST /api/v1/features/{id}/disable", s.disableFeature)
