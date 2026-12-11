@@ -99,15 +99,16 @@ func (s *Server) hostingOverview(w http.ResponseWriter, r *http.Request) {
 		"runtime":        runtime,
 		"limitations":    hostingLimitations(),
 		"generated_at":   s.now().UTC().Format(time.RFC3339),
-		"accounting_doc": "Physical is what the node has (RAM never includes swap). Reserved is the host reserve plus each pool's reserve. Allocatable is a pool's share minus its reserve. Committed is the full allocation of every managed server; pending is the part still being provisioned. Remaining is what can still be sold.",
+		"accounting_doc": "Physical is what the node has (RAM never includes swap). Other workloads count by the RAM they use now and hold no CPU (CPU is shared by time); each storage source counts the disk already used on it. Reserved is the host reserve plus each pool's reserve. Allocatable is a pool's share minus its reserve. Committed is the full allocation of every managed server; pending is the part still being provisioned. Remaining is what can still be sold.",
 	})
 }
 
 func hostingLimitations() []string {
 	return []string{
-		"Game servers run on the control node only, so pools can list other nodes but only the control node takes servers, and migration between nodes is not supported.",
+		"Game servers run on the control node only, so only the control node takes managed servers, and migration between nodes is not supported.",
+		"Storage pools can hold managed servers' disks only when they are on the control node and are a directory or ZFS pool.",
 		"Only game servers can be provisioned through integrations; other workload types are not offered yet.",
-		"Capacity used by VMs, containers and unmanaged game servers is counted by their allocation; ones created while a reservation is being decided are seen on the next decision.",
+		"Other workloads count by the RAM they use when a pool is saved or a server placed. If they later grow into memory a pool holds, the host can run short; keep a host reserve for that.",
 	}
 }
 
@@ -161,6 +162,7 @@ func (s *Server) hostingPutSettings(w http.ResponseWriter, r *http.Request) {
 		badReq(w, "invalid JSON")
 		return
 	}
+	in.HostReserveVCPU = hosting.CPU(in.HostReserveVCPU)
 	if in.HostReserveVCPU < 0 || in.HostReserveMemoryMB < 0 || in.HostReserveStorageGB < 0 {
 		badReq(w, "reserves cannot be negative")
 		return
@@ -199,7 +201,7 @@ func (s *Server) hostingPutSettings(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.hostingNote(r.Context(), in.ClusterID, "", "", userActor(p), "settings.updated", fmt.Sprintf("host reserve %d vCPU, %d MB, %d GB", in.HostReserveVCPU, in.HostReserveMemoryMB, in.HostReserveStorageGB))
+	s.hostingNote(r.Context(), in.ClusterID, "", "", userActor(p), "settings.updated", fmt.Sprintf("host reserve %s vCPU, %s, %d GB", hosting.FmtCPU(in.HostReserveVCPU), hosting.FmtMB(in.HostReserveMemoryMB), in.HostReserveStorageGB))
 	writeJSON(w, http.StatusOK, s.hostingSettings(r.Context(), in.ClusterID))
 }
 
@@ -232,30 +234,11 @@ func (s *Server) hostingAdminTemplates(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ctx := r.Context()
-	pools, _ := s.Store.ListHostingPools(ctx, p.User.ClusterID)
-	integs, _ := s.Store.ListHostingIntegrations(ctx, p.User.ClusterID)
+	// Every game template is offered to every integration; providers pick
+	// what they sell.
 	items := []map[string]any{}
-	for _, t := range s.hostingTemplates(ctx, p.User.ClusterID) {
-		v := hostingTemplateView(t)
-		inPools := []string{}
-		for _, pl := range pools {
-			if slices.Contains(pl.Spec.TemplateIDs, t.ID) {
-				inPools = append(inPools, pl.ID)
-			}
-		}
-		withIntegs := []string{}
-		for _, in := range integs {
-			for _, pl := range pools {
-				if slices.Contains(in.Spec.PoolIDs, pl.ID) && templateAllowed(in, pl, t.ID) {
-					withIntegs = append(withIntegs, in.ID)
-					break
-				}
-			}
-		}
-		v["pool_ids"] = inPools
-		v["integration_ids"] = withIntegs
-		items = append(items, v)
+	for _, t := range s.hostingTemplates(r.Context(), p.User.ClusterID) {
+		items = append(items, hostingTemplateView(t))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
@@ -275,6 +258,7 @@ func (s *Server) normalizeIntegration(ctx context.Context, clusterID string, in 
 		return hosting.Errf(hosting.CodeInvalidRequest, "the integration needs a name of up to 80 characters")
 	}
 	sp := &in.HostingIntegrationSpec
+	sp.MaxVCPU = hosting.CPU(sp.MaxVCPU)
 	if sp.MaxServers < 0 || sp.MaxVCPU < 0 || sp.MaxMemoryMB < 0 || sp.MaxStorageGB < 0 {
 		return hosting.Errf(hosting.CodeInvalidRequest, "limits cannot be negative")
 	}
@@ -332,12 +316,6 @@ func (s *Server) normalizeIntegration(ctx context.Context, clusterID string, in 
 	for _, id := range sp.PoolIDs {
 		if !known[id] {
 			return hosting.Errf(hosting.CodeInvalidRequest, "pool %s does not exist", id)
-		}
-	}
-	sp.TemplateIDs = dedupe(sp.TemplateIDs)
-	for _, id := range sp.TemplateIDs {
-		if _, err := s.resolveTemplate(ctx, clusterID, id); err != nil {
-			return hosting.Errf(hosting.CodeInvalidRequest, "template %s does not exist", id)
 		}
 	}
 	sp.Description = strings.TrimSpace(sp.Description)
@@ -1035,13 +1013,15 @@ func (s *Server) normalizePool(ctx context.Context, clusterID string, in *poolIn
 		if in.Nodes[i].Status == "" {
 			in.Nodes[i].Status = "active"
 		}
-	}
-	in.TemplateIDs = dedupe(in.TemplateIDs)
-	for _, id := range in.TemplateIDs {
-		if _, err := s.resolveTemplate(ctx, clusterID, id); err != nil {
-			return hosting.Errf(hosting.CodeInvalidRequest, "template %s does not exist", id)
+		in.Nodes[i].VCPU = hosting.CPU(in.Nodes[i].VCPU)
+		in.Nodes[i].NormalizeStorage()
+		for _, st := range in.Nodes[i].Storage {
+			if st.StorageGB < 0 {
+				return hosting.Errf(hosting.CodeInvalidRequest, "storage cannot be negative")
+			}
 		}
 	}
+	in.MinVCPU, in.MaxVCPU, in.ReserveVCPU = hosting.CPU(in.MinVCPU), hosting.CPU(in.MaxVCPU), hosting.CPU(in.ReserveVCPU)
 	in.PreferredNodes = dedupe(in.PreferredNodes)
 	in.PublicAddress = strings.TrimSpace(in.PublicAddress)
 	if in.PublicAddress != "" && !validHostAddr(in.PublicAddress) {
@@ -1082,10 +1062,18 @@ func (s *Server) adminPoolView(snap *hosting.Snapshot, pl appdb.HostingPool) map
 				count++
 			}
 		}
+		storage := []map[string]any{}
+		for _, st := range pn.Sources() {
+			src, _ := n.Source(st.Source)
+			storage = append(storage, map[string]any{
+				"source": appdb.HostingStorageSource(st.Source), "name": firstNonEmptyStr(src.Name, st.Source), "kind": src.Kind,
+				"allocated_gb": st.StorageGB, "committed_gb": snap.CommittedGB(pl.ID, pn.NodeID, st.Source),
+			})
+		}
 		nodes = append(nodes, map[string]any{
 			"node_id": pn.NodeID, "name": firstNonEmptyStr(n.Name, pn.NodeID), "status": pn.Status,
 			"allocated": hosting.Resources{VCPU: pn.VCPU, MemoryMB: pn.MemoryMB, StorageGB: pn.StorageGB},
-			"committed": onNode, "servers": count, "eligible": n.GameCapable, "reason": n.Reason,
+			"committed": onNode, "servers": count, "eligible": n.GameCapable, "reason": n.Reason, "storage": storage,
 		})
 	}
 	return map[string]any{
@@ -1526,12 +1514,6 @@ func (s *Server) hostingTestIntegration(w http.ResponseWriter, r *http.Request) 
 				add("Pool "+pid, false, "missing")
 				continue
 			}
-			offered := 0
-			for _, t := range pool.Spec.TemplateIDs {
-				if templateAllowed(*in, *pool, t) {
-					offered++
-				}
-			}
 			u := snap.PoolUsage(*pool)
 			eligible := 0
 			for _, pn := range pool.Spec.Nodes {
@@ -1539,8 +1521,8 @@ func (s *Server) hostingTestIntegration(w http.ResponseWriter, r *http.Request) 
 					eligible++
 				}
 			}
-			okPool := !pool.Spec.Maintenance && offered > 0 && eligible > 0 && u.Remaining.VCPU > 0 && u.Remaining.MemoryMB > 0 && u.Remaining.StorageGB > 0
-			add("Pool "+pool.Name, okPool, fmt.Sprintf("%d template(s) offered, %d eligible node(s), remaining %s%s", offered, eligible, fmtRes(u.Remaining),
+			okPool := !pool.Spec.Maintenance && eligible > 0 && u.Remaining.VCPU > 0 && u.Remaining.MemoryMB > 0 && u.Remaining.StorageGB > 0
+			add("Pool "+pool.Name, okPool, fmt.Sprintf("%d eligible node(s), remaining %s%s", eligible, fmtRes(u.Remaining),
 				map[bool]string{true: ", in maintenance", false: ""}[pool.Spec.Maintenance]))
 		}
 	}
@@ -1579,9 +1561,12 @@ func (s *Server) hostingDocBundle(r *http.Request, in appdb.HostingIntegration) 
 	fmt.Fprintf(&b, "curl -H \"Authorization: Bearer $NDL_KEY\" %s/templates\n", base)
 	fmt.Fprintf(&b, "curl -X POST -H \"Authorization: Bearer $NDL_KEY\" -H 'Content-Type: application/json' %s/servers -d '{\n", base)
 	b.WriteString("  \"external_service_id\": \"svc-1001\",\n  \"pool_id\": \"<pool id>\",\n  \"template_id\": \"<template id>\",\n")
-	b.WriteString("  \"resources\": {\"vcpu\": 2, \"memory_mb\": 4096, \"storage_gb\": 20},\n  \"configuration\": {}\n}'\n```\n\n")
+	b.WriteString("  \"resources\": {\"vcpu\": 1.5, \"memory_mb\": 4096, \"storage_gb\": 20},\n  \"configuration\": {}\n}'\n```\n\n")
 	b.WriteString("The create answers 202 with the server and a task. Poll `/tasks/{id}` or wait for the `server.provisioned` webhook; the server's `connection` holds the address and ports.\n\n")
 	b.WriteString("## Behaviour\n\n")
+	b.WriteString("- `vcpu` may be a fraction in steps of 0.1: 0.5 is half of one core's time.\n")
+	b.WriteString("- Every game template in `/templates` can be used; your platform decides which to sell.\n")
+	b.WriteString("- A pool can hold storage from more than one place (`/pools` lists it under `storage`). A server's disk lives on one of them: send `storage` with its id, or leave it out to take the first with room.\n")
 	b.WriteString("- Every server is identified by your `external_service_id`; creating the same id with the same settings again returns the existing server.\n")
 	b.WriteString("- Changes are asynchronous tasks. Send `Idempotency-Key` to repeat a request safely.\n")
 	b.WriteString("- Capacity is counted by full allocation and never overcommitted. When it is short the API answers 409 `capacity_unavailable`")

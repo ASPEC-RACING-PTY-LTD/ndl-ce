@@ -33,6 +33,10 @@ type fakeHostedHost struct {
 	fsTotal int64
 	fsUsed  int64
 	failSet bool
+	// memInUse is RAM the node uses outside managed servers; placed is
+	// where PlaceData put each server's folder.
+	memInUse int64
+	placed   map[string]string
 }
 
 func (f *fakeHostedHost) SetDiskLimit(_ context.Context, id string, bytes int64, live bool) error {
@@ -54,11 +58,31 @@ func (f *fakeHostedHost) DiskUsage(_ context.Context, id string) (storage.SizedD
 	return storage.SizedDirUsage{Limited: true, Mounted: true, LimitBytes: f.disks[id], UsedBytes: 1 << 20, FreeBytes: f.disks[id] - 1<<20}, nil
 }
 
-func (f *fakeHostedHost) UpdateLimits(_ context.Context, id string, cpus int, mem int64, _ bool) error {
+func (f *fakeHostedHost) UpdateLimits(_ context.Context, id string, cpus float64, mem int64, _ bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.limits[id] = [2]int64{int64(cpus), mem}
+	f.limits[id] = [2]int64{int64(cpus * 1000), mem}
 	return nil
+}
+
+func (f *fakeHostedHost) PlaceData(_ context.Context, id, base string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.placed[id] = base
+	return nil
+}
+
+func (f *fakeHostedHost) HostMemory(context.Context) (gameserver.HostMemory, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := gameserver.HostMemory{TotalBytes: 128 << 30, Servers: map[string]int64{}}
+	var hosted int64
+	for id, b := range f.used {
+		out.Servers[id] = b
+		hosted += b
+	}
+	out.AvailableBytes = out.TotalBytes - f.memInUse - hosted
+	return out, nil
 }
 
 func (f *fakeHostedHost) Usage(_ context.Context, id string) (gameserver.ServerUsage, error) {
@@ -67,7 +91,7 @@ func (f *fakeHostedHost) Usage(_ context.Context, id string) (gameserver.ServerU
 	return gameserver.ServerUsage{Running: true, CPUPercent: 12.5, MemoryBytes: f.used[id]}, nil
 }
 
-func (f *fakeHostedHost) DataFS(context.Context) (gameserver.FSTotals, error) {
+func (f *fakeHostedHost) DataFS(context.Context, string) (gameserver.FSTotals, error) {
 	return gameserver.FSTotals{TotalBytes: f.fsTotal, UsedBytes: f.fsUsed}, nil
 }
 
@@ -88,6 +112,8 @@ type hostingEnv struct {
 	node    appdb.Node
 	host    *fakeHostedHost
 	running sync.Map // container name -> true
+	runMu   sync.Mutex
+	runs    [][]string // every docker run
 }
 
 func setupHosting(t *testing.T) *hostingEnv {
@@ -101,6 +127,9 @@ func setupHosting(t *testing.T) *hostingEnv {
 		}
 		switch args[0] {
 		case "run":
+			e.runMu.Lock()
+			e.runs = append(e.runs, append([]string(nil), args...))
+			e.runMu.Unlock()
 			for i, a := range args {
 				if a == "--name" && i+1 < len(args) {
 					e.running.Store(args[i+1], true)
@@ -120,7 +149,7 @@ func setupHosting(t *testing.T) *hostingEnv {
 	}
 	s.Game = rt
 	e.host = &fakeHostedHost{LocalHost: &gameserver.LocalHost{RT: rt}, disks: map[string]int64{}, limits: map[string][2]int64{},
-		used: map[string]int64{}, fsTotal: 2000 * gib, fsUsed: 100 * gib}
+		used: map[string]int64{}, fsTotal: 2000 * gib, fsUsed: 100 * gib, placed: map[string]string{}}
 	s.GameHost = e.host
 	s.HostingHTTP = http.DefaultClient
 	e.ts = httptest.NewServer(s.Handler())
@@ -168,7 +197,7 @@ func (e *hostingEnv) mustAdm(method, path, body string, want int) map[string]any
 
 // pool makes a pool on the control node with the given memory.
 func (e *hostingEnv) pool(name string, memMB int64, extra string) string {
-	body := fmt.Sprintf(`{"name":%q,"nodes":[{"node_id":%q,"vcpu":16,"memory_mb":%d,"storage_gb":500}],"template_ids":["ndl-valheim"],
+	body := fmt.Sprintf(`{"name":%q,"nodes":[{"node_id":%q,"vcpu":16,"memory_mb":%d,"storage_gb":500}],
 		"udp_ports":{"from":30000,"to":30999},"tcp_ports":{"from":30000,"to":30999}%s}`, name, e.node.ID, memMB, extra)
 	return e.mustAdm("POST", "/pools", body, http.StatusCreated)["id"].(string)
 }
@@ -286,14 +315,28 @@ func TestHostingPoolCannotExceedHost(t *testing.T) {
 	if code != http.StatusConflict {
 		t.Fatalf("double counted: %d %s", code, out["_raw"])
 	}
-	// Unmanaged game servers count against the node too.
+	// Other workloads count by the RAM they use now, not by their limits:
+	// an unmanaged game server allowed 20 GB holds nothing while stopped.
 	if err := e.mem.CreateGameServer(context.Background(), appdb.GameServer{ID: "11111111-2222-3333-4444-555555555555", ClusterID: e.cluster, Name: "own",
 		TemplateID: "ndl-valheim", Status: gameserver.StatusStopped, MemoryBytes: 20 << 30, CPUs: 2}); err != nil {
 		t.Fatal(err)
 	}
-	code, out = e.adm("POST", "/pools", fmt.Sprintf(`{"name":"c","nodes":[{"node_id":%q,"vcpu":8,"memory_mb":20000,"storage_gb":10}]}`, e.node.ID))
-	if code != http.StatusConflict {
-		t.Fatalf("pool ignored an existing game server's memory: %d %s", code, out["_raw"])
+	e.mustAdm("POST", "/pools", fmt.Sprintf(`{"name":"c","nodes":[{"node_id":%q,"vcpu":8,"memory_mb":20000,"storage_gb":10}]}`, e.node.ID), http.StatusCreated)
+	// Once 20 GB is really in use elsewhere, the rest no longer fits.
+	e.host.mu.Lock()
+	e.host.memInUse = 20 << 30
+	e.host.mu.Unlock()
+	e.s.hosting.memMu.Lock()
+	e.s.hosting.memAt = time.Time{}
+	e.s.hosting.memMu.Unlock()
+	code, out = e.adm("POST", "/pools", fmt.Sprintf(`{"name":"d","nodes":[{"node_id":%q,"vcpu":8,"memory_mb":10000,"storage_gb":10}]}`, e.node.ID))
+	if code != http.StatusConflict || errCode(out) != hosting.CodeCapacity {
+		t.Fatalf("pool ignored memory in use: %d %s", code, out["_raw"])
+	}
+	nodes := e.mustAdm("GET", "/nodes", "", 200)["items"].([]any)
+	n := nodes[0].(map[string]any)["node"].(map[string]any)
+	if n["external"].(map[string]any)["memory_mb"].(float64) != 20*1024 || n["workload_limits"].(map[string]any)["memory_mb"].(float64) != 20*1024 {
+		t.Fatalf("node view: %v", n)
 	}
 }
 
@@ -491,7 +534,7 @@ func TestHostingLifecycleAndRelease(t *testing.T) {
 	if err := e.s.RunHostingTaskNow(ctx, taskID(rz)); err != nil {
 		t.Fatal(err)
 	}
-	if e.host.limits[gid] != [2]int64{2, 12288 << 20} || e.host.disks[gid] != 20*gib {
+	if e.host.limits[gid] != [2]int64{2000, 12288 << 20} || e.host.disks[gid] != 20*gib {
 		t.Fatalf("live limits %v disk %d", e.host.limits[gid], e.host.disks[gid])
 	}
 	if code, big := e.api(key, "POST", "/servers/svc-1/resize", `{"vcpu":2,"memory_mb":20000,"storage_gb":20}`); code != http.StatusConflict || errCode(big) != hosting.CodeCapacity {
@@ -699,5 +742,114 @@ func TestHostingWebhookDelivery(t *testing.T) {
 	}
 	if got[0].Header.Get("X-NDL-Event-Id") == "" || got[0].Header.Get("X-NDL-Event") != hosting.EventTest {
 		t.Fatal("headers")
+	}
+}
+
+// A provider can sell half a core, every game template is offered without
+// picking them per pool, and a pool's storage can come from a storage pool
+// on the node as well as the local game server disk.
+func TestHostingFractionalCPUStorageSourcesAndTemplates(t *testing.T) {
+	e := setupHosting(t)
+	ctx := context.Background()
+	total, usable := int64(4000)*gib, int64(3000)*gib
+	if err := e.mem.CreateStoragePool(ctx, appdb.StoragePool{ID: "22222222-0000-4000-8000-000000000002", ClusterID: e.cluster, NodeID: e.node.ID,
+		Name: "storage", BackendType: storage.BackendDirectory, Status: storage.StatusAvailable, RootPath: "/mnt/hdd/ndl",
+		Backing: json.RawMessage(`{"root_backed":false}`), TotalBytes: &total, UsableBytes: &usable}); err != nil {
+		t.Fatal(err)
+	}
+	hdd := "22222222-0000-4000-8000-000000000002"
+	// The node offers both sources with what is free on each.
+	nodes := e.mustAdm("GET", "/nodes", "", 200)["items"].([]any)
+	var sources []string
+	for _, st := range nodes[0].(map[string]any)["storage"].([]any) {
+		src := st.(map[string]any)["source"].(map[string]any)
+		sources = append(sources, src["id"].(string))
+	}
+	if strings.Join(sources, ",") != appdb.HostingDefaultStorage+","+hdd {
+		t.Fatalf("storage sources %v", sources)
+	}
+	pool := e.mustAdm("POST", "/pools", fmt.Sprintf(`{"name":"mixed","nodes":[{"node_id":%q,"vcpu":2,"memory_mb":8192,
+		"storage":[{"source":"game-data","storage_gb":20},{"source":%q,"storage_gb":800}]}],"udp_ports":{"from":31000,"to":31999},"tcp_ports":{"from":31000,"to":31999}}`,
+		e.node.ID, hdd), http.StatusCreated)["id"].(string)
+	// More than the storage pool has free is refused.
+	if code, out := e.adm("POST", "/pools", fmt.Sprintf(`{"name":"too-big","nodes":[{"node_id":%q,"vcpu":1,"memory_mb":1024,
+		"storage":[{"source":%q,"storage_gb":2300}]}]}`, e.node.ID, hdd)); code != http.StatusConflict || errCode(out) != hosting.CodeCapacity {
+		t.Fatalf("2300 GB of a pool with 2200 GB left: %d %s", code, out["_raw"])
+	}
+	integ := e.integration("Shop", "", pool)
+	key := e.key(integ, "")
+	// Every template is offered without choosing any.
+	_, tl := e.api(key, "GET", "/templates", "")
+	if items, _ := tl["items"].([]any); len(items) < 2 {
+		t.Fatalf("templates offered: %s", tl["_raw"])
+	}
+	_, pl := e.api(key, "GET", "/pools", "")
+	if !strings.Contains(fmt.Sprint(pl["_raw"]), hdd) {
+		t.Fatalf("pool does not list its storage: %s", pl["_raw"])
+	}
+	create := func(ext string, vcpu string, gb int, storageID string) map[string]any {
+		extra := ""
+		if storageID != "" {
+			extra = fmt.Sprintf(`,"storage":%q`, storageID)
+		}
+		code, out := e.api(key, "POST", "/servers", fmt.Sprintf(`{"external_service_id":%q,"pool_id":%q,"template_id":"ndl-valheim",
+			"resources":{"vcpu":%s,"memory_mb":1024,"storage_gb":%d},"configuration":{}%s}`, ext, pool, vcpu, gb, extra))
+		if code != http.StatusAccepted {
+			t.Fatalf("create %s: %d %s", ext, code, out["_raw"])
+		}
+		if err := e.s.RunHostingTaskNow(ctx, taskID(out)); err != nil {
+			t.Fatal(err)
+		}
+		_, task := e.api(key, "GET", "/tasks/"+taskID(out), "")
+		if task["status"] != appdb.HostingTaskSucceeded {
+			t.Fatalf("create %s task: %s", ext, task["_raw"])
+		}
+		return out
+	}
+	create("half", "0.5", 15, "")
+	rows, _ := e.mem.ListHostingServers(ctx, appdb.HostingServerFilter{ClusterID: e.cluster})
+	if len(rows) != 1 || rows[0].VCPU != 0.5 || appdb.HostingStorageSource(rows[0].Spec.StorageSource) != appdb.HostingDefaultStorage {
+		t.Fatalf("first server %+v", rows)
+	}
+	gid := rows[0].GameServerID
+	if e.host.placed[gid] != "" {
+		t.Fatalf("local disk server was placed on %q", e.host.placed[gid])
+	}
+	e.runMu.Lock()
+	var cpus string
+	for _, run := range e.runs {
+		if strings.Contains(strings.Join(run, " "), "ndl-gs-"+gid) {
+			for i, a := range run {
+				if a == "--cpus" && i+1 < len(run) {
+					cpus = run[i+1]
+				}
+			}
+		}
+	}
+	e.runMu.Unlock()
+	if cpus != "0.5" {
+		t.Fatalf("container started with --cpus %q, want 0.5", cpus)
+	}
+	// Local has 5 GB left, so a 10 GB disk goes to the storage pool.
+	create("bulk", "0.5", 10, "")
+	rows, _ = e.mem.ListHostingServers(ctx, appdb.HostingServerFilter{ClusterID: e.cluster})
+	var bulk appdb.HostingServer
+	for _, r := range rows {
+		if r.ExternalServiceID == "bulk" {
+			bulk = r
+		}
+	}
+	if bulk.Spec.StorageSource != hdd || e.host.placed[bulk.GameServerID] != "/mnt/hdd/ndl/hosting" {
+		t.Fatalf("bulk server storage %q placed at %q", bulk.Spec.StorageSource, e.host.placed[bulk.GameServerID])
+	}
+	// A third half core fits the 2 vCPU pool; asking for 1.5 more does not.
+	create("third", "0.5", 1, hdd)
+	if code, out := e.api(key, "POST", "/servers", fmt.Sprintf(`{"external_service_id":"over","pool_id":%q,"template_id":"ndl-valheim",
+		"resources":{"vcpu":1,"memory_mb":1024,"storage_gb":1},"configuration":{}}`, pool)); code != http.StatusConflict || errCode(out) != hosting.CodeCapacity {
+		t.Fatalf("1 vCPU into 0.5 left: %d %s", code, out["_raw"])
+	}
+	if code, out := e.api(key, "POST", "/servers", fmt.Sprintf(`{"external_service_id":"odd","pool_id":%q,"template_id":"ndl-valheim",
+		"resources":{"vcpu":0.25,"memory_mb":1024,"storage_gb":1},"configuration":{}}`, pool)); code != http.StatusUnprocessableEntity {
+		t.Fatalf("0.25 vCPU: %d %s", code, out["_raw"])
 	}
 }

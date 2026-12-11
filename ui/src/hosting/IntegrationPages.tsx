@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { EmptyState, LoadingState } from "../components/EmptyState";
 import { Field } from "../components/Field";
@@ -10,9 +10,13 @@ import { confirmAction } from "../confirm";
 import { navigate } from "../router";
 import { Dialog } from "../ui/Dialog";
 import {
+  cpuValue,
   errText,
+  fmtCPU,
   fmtRes,
+  gbToMB,
   hostingApi,
+  mbToGB,
   type CheckResult,
   type Credential,
   type Delivery,
@@ -20,7 +24,6 @@ import {
   type IntegrationSpec,
   type Meta,
   type Pool,
-  type Template,
   type Webhook,
 } from "./api";
 import { EventList, SecretReveal, Section, num, useHostingGrants, useLoad } from "./common";
@@ -37,11 +40,10 @@ type FormState = {
   description: string;
   contact: string;
   pool_ids: string[];
-  template_ids: string[];
   permissions: string[];
   max_servers: string;
   max_vcpu: string;
-  max_memory_mb: string;
+  max_memory_gb: string;
   max_storage_gb: string;
   rate_limit_per_minute: string;
   allowed_ips: string;
@@ -57,11 +59,10 @@ function toForm(i?: Integration, meta?: Meta): FormState {
     description: s?.description ?? "",
     contact: s?.contact ?? "",
     pool_ids: s?.pool_ids ?? [],
-    template_ids: s?.template_ids ?? [],
     permissions: s?.permissions ?? meta?.default_scopes ?? [],
     max_servers: s?.max_servers ? String(s.max_servers) : "",
-    max_vcpu: s?.max_vcpu ? String(s.max_vcpu) : "",
-    max_memory_mb: s?.max_memory_mb ? String(s.max_memory_mb) : "",
+    max_vcpu: s?.max_vcpu ? fmtCPU(s.max_vcpu) : "",
+    max_memory_gb: mbToGB(s?.max_memory_mb),
     max_storage_gb: s?.max_storage_gb ? String(s.max_storage_gb) : "",
     rate_limit_per_minute: s?.rate_limit_per_minute ? String(s.rate_limit_per_minute) : "",
     allowed_ips: (s?.allowed_ips ?? []).join("\n"),
@@ -77,12 +78,11 @@ function fromForm(f: FormState): Partial<IntegrationSpec> & { name: string } {
     description: f.description,
     contact: f.contact,
     pool_ids: f.pool_ids,
-    template_ids: f.template_ids,
     permissions: f.permissions,
     workload_types: ["game_server"],
     max_servers: num(f.max_servers),
-    max_vcpu: num(f.max_vcpu),
-    max_memory_mb: num(f.max_memory_mb),
+    max_vcpu: cpuValue(f.max_vcpu),
+    max_memory_mb: gbToMB(f.max_memory_gb),
     max_storage_gb: num(f.max_storage_gb),
     rate_limit_per_minute: num(f.rate_limit_per_minute),
     allowed_ips: lines(f.allowed_ips),
@@ -100,7 +100,6 @@ function IntegrationForm({
   initial,
   meta,
   pools,
-  templates,
   submitLabel,
   onSubmit,
   onCancel,
@@ -108,7 +107,6 @@ function IntegrationForm({
   initial: FormState;
   meta: Meta;
   pools: Pool[];
-  templates: Template[];
   submitLabel: string;
   onSubmit: (f: FormState) => Promise<void>;
   onCancel: () => void;
@@ -117,10 +115,6 @@ function IntegrationForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (k: keyof FormState) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
-  const offered = useMemo(() => {
-    const ids = new Set(pools.filter((p) => f.pool_ids.includes(p.id)).flatMap((p) => p.spec.template_ids));
-    return templates.filter((t) => ids.has(t.id));
-  }, [pools, templates, f.pool_ids]);
   return (
     <form
       className="form"
@@ -147,16 +141,6 @@ function IntegrationForm({
         </label>
       ))}
 
-      <h3>Templates</h3>
-      <p className="field-hint">Leave every box clear to offer all templates of the assigned pools.</p>
-      {offered.length === 0 ? <p className="meta">The assigned pools offer no templates.</p> : null}
-      {offered.map((t) => (
-        <label key={t.id} className="check-row">
-          <input type="checkbox" checked={f.template_ids.includes(t.id)} onChange={(e) => setF((x) => ({ ...x, template_ids: toggle(x.template_ids, t.id, e.target.checked) }))} />{" "}
-          {t.name}
-        </label>
-      ))}
-
       <h3>Permissions</h3>
       <p className="field-hint">The most any key of this integration can do. Keys can be narrower.</p>
       <div className="hosting-scope-grid">
@@ -172,8 +156,8 @@ function IntegrationForm({
       <p className="field-hint">Empty means no limit beyond the pools.</p>
       <div className="form-grid">
         <Field id="int-maxs" label="Servers" type="number" min={0} value={f.max_servers} onChange={set("max_servers")} />
-        <Field id="int-maxc" label="vCPU" type="number" min={0} value={f.max_vcpu} onChange={set("max_vcpu")} />
-        <Field id="int-maxm" label="Memory" type="number" min={0} suffix="MB" value={f.max_memory_mb} onChange={set("max_memory_mb")} />
+        <Field id="int-maxc" label="vCPU" type="number" min={0} step={0.1} value={f.max_vcpu} onChange={set("max_vcpu")} />
+        <Field id="int-maxm" label="Memory" type="number" min={0} step={0.5} suffix="GB" value={f.max_memory_gb} onChange={set("max_memory_gb")} />
         <Field id="int-maxd" label="Storage" type="number" min={0} suffix="GB" value={f.max_storage_gb} onChange={set("max_storage_gb")} />
       </div>
       <SelectField id="int-short" label="When a pool is full" value={f.on_capacity_shortage} onChange={(e) => setF((x) => ({ ...x, on_capacity_shortage: e.target.value as "reject" | "queue" }))}>
@@ -213,11 +197,11 @@ function IntegrationForm({
 
 export function HostingIntegrationsPage() {
   const { manage } = useHostingGrants();
-  const { data, error, reload } = useLoad(() => Promise.all([hostingApi.integrations(), hostingApi.meta(), hostingApi.pools(), hostingApi.templates()]), []);
+  const { data, error, reload } = useLoad(() => Promise.all([hostingApi.integrations(), hostingApi.meta(), hostingApi.pools()]), []);
   const [open, setOpen] = useState(false);
   if (error) return <ErrorNotice error={error} />;
   if (!data) return <LoadingState />;
-  const [integs, meta, pools, templates] = data;
+  const [integs, meta, pools] = data;
   return (
     <section className="page page-wide" aria-labelledby="hosting-int-heading">
       <PageHeader
@@ -276,7 +260,6 @@ export function HostingIntegrationsPage() {
           initial={toForm(undefined, meta)}
           meta={meta}
           pools={pools.items}
-          templates={templates.items}
           submitLabel="Create integration"
           onCancel={() => setOpen(false)}
           onSubmit={async (f) => {
@@ -294,14 +277,14 @@ export function HostingIntegrationsPage() {
 export function HostingIntegrationPage({ id }: { id: string }) {
   const { manage } = useHostingGrants();
   const { data, error, setError, reload } = useLoad(
-    () => Promise.all([hostingApi.integration(id), hostingApi.meta(), hostingApi.pools(), hostingApi.templates(), hostingApi.tasks({ integration_id: id })]),
+    () => Promise.all([hostingApi.integration(id), hostingApi.meta(), hostingApi.pools(), hostingApi.tasks({ integration_id: id })]),
     [id],
     20000,
   );
   const [edit, setEdit] = useState(false);
   const [test, setTest] = useState<{ ok: boolean; checks: CheckResult[]; note: string } | null>(null);
   if (!data) return error ? <ErrorNotice error={error} /> : <LoadingState />;
-  const [integ, meta, pools, templates, tasks] = data;
+  const [integ, meta, pools, tasks] = data;
   const toggleStatus = async () => {
     const next = integ.status === "active" ? "disabled" : "active";
     if (next === "disabled" && !confirmAction(`Deactivate ${integ.name}? Its keys stop working. Its servers keep running and are not changed.`)) return;
@@ -383,7 +366,7 @@ export function HostingIntegrationPage({ id }: { id: string }) {
           <dt>Pools</dt>
           <dd>{integ.spec.pool_ids.map((pid) => pools.items.find((p) => p.id === pid)?.name ?? pid).join(", ") || "None"}</dd>
           <dt>Templates</dt>
-          <dd>{integ.spec.template_ids.length ? integ.spec.template_ids.map((t) => templates.items.find((x) => x.id === t)?.name ?? t).join(", ") : "Every template of its pools"}</dd>
+          <dd>Every game template; the platform picks what it sells</dd>
           <dt>Workload types</dt>
           <dd>{integ.spec.workload_types.join(", ")}</dd>
           <dt>Limits</dt>
@@ -424,7 +407,6 @@ export function HostingIntegrationPage({ id }: { id: string }) {
           initial={toForm(integ, meta)}
           meta={meta}
           pools={pools.items}
-          templates={templates.items}
           submitLabel="Save"
           onCancel={() => setEdit(false)}
           onSubmit={async (f) => {

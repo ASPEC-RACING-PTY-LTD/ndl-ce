@@ -53,6 +53,8 @@ const (
 	gsUsage           = "usage"
 	gsDataFS          = "data-fs"
 	gsPurgeBackups    = "purge-backups"
+	gsPlaceData       = "place-data"
+	gsHostMemory      = "host-memory"
 )
 
 // gameSpec carries the typed arguments for every game server action.
@@ -77,8 +79,12 @@ type gameSpec struct {
 	Bytes int64 `json:"bytes,omitempty"`
 	Live  bool  `json:"live,omitempty"`
 	// CPUs and NoSwap are the update-limits arguments (with Bytes).
-	CPUs   int  `json:"cpus,omitempty"`
-	NoSwap bool `json:"no_swap,omitempty"`
+	// CPUQuota, when set, is a fractional CPU limit and wins over CPUs.
+	CPUs     int     `json:"cpus,omitempty"`
+	CPUQuota float64 `json:"cpu_quota,omitempty"`
+	NoSwap   bool    `json:"no_swap,omitempty"`
+	// Base is a storage source folder (data-fs, place-data).
+	Base string `json:"base,omitempty"`
 }
 
 // gameResult is the JSON result of a game server action.
@@ -98,6 +104,7 @@ type gameResult struct {
 	DB       *gameserver.DBReply     `json:"db,omitempty"`
 	Disk     *storage.SizedDirUsage  `json:"disk,omitempty"`
 	Usage    *gameserver.ServerUsage `json:"usage,omitempty"`
+	Memory   *gameserver.HostMemory  `json:"memory,omitempty"`
 	FS       *gameserver.FSTotals    `json:"fs,omitempty"`
 }
 
@@ -145,11 +152,24 @@ func (h *Handler) execGameServer(ctx context.Context, m *agentv1.GameServer) (*c
 		return connect.NewResponse(&agentv1.ExecuteResponse{Ok: true, Message: action, ResultJson: mustJSON(gameResult{})}), nil
 	}
 	if action == gsDataFS {
-		fs, err := h.gameHost().DataFS(ctx)
+		var spec gameSpec
+		if len(m.GetSpecJson()) > 0 {
+			if err := json.Unmarshal(m.GetSpecJson(), &spec); err != nil {
+				return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("game server spec is invalid"))
+			}
+		}
+		fs, err := h.gameHost().DataFS(ctx, spec.Base)
 		if err != nil {
 			return nil, gameErr(err)
 		}
 		return connect.NewResponse(&agentv1.ExecuteResponse{Ok: true, Message: action, ResultJson: mustJSON(gameResult{FS: &fs})}), nil
+	}
+	if action == gsHostMemory {
+		mem, err := h.gameHost().HostMemory(ctx)
+		if err != nil {
+			return nil, gameErr(err)
+		}
+		return connect.NewResponse(&agentv1.ExecuteResponse{Ok: true, Message: action, ResultJson: mustJSON(gameResult{Memory: &mem})}), nil
 	}
 	if !gameserver.ValidHostID(id) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("game server id is invalid"))
@@ -170,6 +190,8 @@ func (h *Handler) execGameServer(ctx context.Context, m *agentv1.GameServer) (*c
 		err = host.RemoveData(ctx, id)
 	case gsPurgeBackups:
 		err = host.PurgeBackups(ctx, id)
+	case gsPlaceData:
+		err = host.PlaceData(ctx, id, spec.Base)
 	case gsDiskLimit:
 		err = host.SetDiskLimit(ctx, id, spec.Bytes, spec.Live)
 	case gsDiskUsage:
@@ -177,7 +199,11 @@ func (h *Handler) execGameServer(ctx context.Context, m *agentv1.GameServer) (*c
 		u, err = host.DiskUsage(ctx, id)
 		res.Disk = &u
 	case gsUpdateLimits:
-		err = host.UpdateLimits(ctx, id, spec.CPUs, spec.Bytes, spec.NoSwap)
+		cpus := spec.CPUQuota
+		if cpus <= 0 {
+			cpus = float64(spec.CPUs)
+		}
+		err = host.UpdateLimits(ctx, id, cpus, spec.Bytes, spec.NoSwap)
 	case gsUsage:
 		var u gameserver.ServerUsage
 		u, err = host.Usage(ctx, id)

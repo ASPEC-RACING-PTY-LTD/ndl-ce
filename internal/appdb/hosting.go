@@ -47,9 +47,9 @@ type HostingSettings struct {
 	ClusterID string `json:"-"`
 	// Host reserves are kept back on every node for the host itself and
 	// are never sold, on top of what other workloads already use.
-	HostReserveVCPU      int   `json:"host_reserve_vcpu"`
-	HostReserveMemoryMB  int64 `json:"host_reserve_memory_mb"`
-	HostReserveStorageGB int64 `json:"host_reserve_storage_gb"`
+	HostReserveVCPU      float64 `json:"host_reserve_vcpu"`
+	HostReserveMemoryMB  int64   `json:"host_reserve_memory_mb"`
+	HostReserveStorageGB int64   `json:"host_reserve_storage_gb"`
 	// PublicAddress is the address given to integrations in connection
 	// details when a pool does not set its own.
 	PublicAddress string `json:"public_address"`
@@ -83,13 +83,10 @@ type HostingIntegrationSpec struct {
 	PoolIDs     []string `json:"pool_ids"`
 	// WorkloadTypes the integration may create. Only "game_server" exists.
 	WorkloadTypes []string `json:"workload_types"`
-	// TemplateIDs limits templates further than the pools do; empty
-	// allows every template its pools allow.
-	TemplateIDs  []string `json:"template_ids"`
-	MaxServers   int      `json:"max_servers"`
-	MaxVCPU      int      `json:"max_vcpu"`
-	MaxMemoryMB  int64    `json:"max_memory_mb"`
-	MaxStorageGB int64    `json:"max_storage_gb"`
+	MaxServers    int      `json:"max_servers"`
+	MaxVCPU       float64  `json:"max_vcpu"`
+	MaxMemoryMB   int64    `json:"max_memory_mb"`
+	MaxStorageGB  int64    `json:"max_storage_gb"`
 	// Permissions are the operations the integration may use at all; a
 	// key's scopes are a subset of these.
 	Permissions        []string `json:"permissions"`
@@ -136,13 +133,83 @@ type HostingPool struct {
 // HostingPoolNode is the capacity a pool holds on one node. The sum over
 // every pool on a node can never exceed what the node has free.
 type HostingPoolNode struct {
-	NodeID    string `json:"node_id"`
-	VCPU      int    `json:"vcpu"`
-	MemoryMB  int64  `json:"memory_mb"`
-	StorageGB int64  `json:"storage_gb"`
+	NodeID   string  `json:"node_id"`
+	VCPU     float64 `json:"vcpu"`
+	MemoryMB int64   `json:"memory_mb"`
+	// StorageGB is the total of Storage.
+	StorageGB int64 `json:"storage_gb"`
+	// Storage is where on the node the disk comes from: the game server
+	// data disk (HostingDefaultStorage) and storage pools on the node.
+	Storage []HostingPoolStorage `json:"storage"`
 	// Status is "active", "maintenance" (no new servers) or "draining"
 	// (no new servers; existing ones stay until moved or destroyed).
 	Status string `json:"status"`
+}
+
+// HostingDefaultStorage is the storage source ID of a node's game server
+// data disk. Every other source is a storage pool ID.
+const HostingDefaultStorage = "game-data"
+
+// HostingStorageSource is a server's source, with "" read as the default.
+func HostingStorageSource(src string) string {
+	if src == "" {
+		return HostingDefaultStorage
+	}
+	return src
+}
+
+// HostingPoolStorage is disk a pool holds on one storage source of a node.
+type HostingPoolStorage struct {
+	Source    string `json:"source"`
+	StorageGB int64  `json:"storage_gb"`
+}
+
+// NormalizeStorage fills Storage from StorageGB for a node that names no
+// sources, merges repeated sources and sets StorageGB to the total.
+func (n *HostingPoolNode) NormalizeStorage() {
+	if len(n.Storage) == 0 && n.StorageGB > 0 {
+		n.Storage = []HostingPoolStorage{{StorageGB: n.StorageGB}}
+	}
+	var out []HostingPoolStorage
+	var total int64
+	for _, st := range n.Storage {
+		st.Source = HostingStorageSource(st.Source)
+		if st.StorageGB == 0 {
+			continue
+		}
+		merged := false
+		for i := range out {
+			if out[i].Source == st.Source {
+				out[i].StorageGB += st.StorageGB
+				merged = true
+			}
+		}
+		if !merged {
+			out = append(out, st)
+		}
+		total += st.StorageGB
+	}
+	n.Storage, n.StorageGB = out, total
+}
+
+// Sources is the node's storage by source. A node saved before sources
+// existed has all of its storage on the game server data disk.
+func (n HostingPoolNode) Sources() []HostingPoolStorage {
+	if len(n.Storage) == 0 && n.StorageGB > 0 {
+		return []HostingPoolStorage{{Source: HostingDefaultStorage, StorageGB: n.StorageGB}}
+	}
+	return n.Storage
+}
+
+// SourceGB is what the node holds on one storage source.
+func (n HostingPoolNode) SourceGB(source string) int64 {
+	var gb int64
+	for _, st := range n.Sources() {
+		if HostingStorageSource(st.Source) == HostingStorageSource(source) {
+			gb += st.StorageGB
+		}
+	}
+	return gb
 }
 
 // HostingPortRange is an inclusive host port range.
@@ -157,23 +224,21 @@ type HostingPoolSpec struct {
 	Nodes       []HostingPoolNode `json:"nodes"`
 	MaxServers  int               `json:"max_servers"`
 	// BackupsPerServer is how many backups each server may keep.
-	BackupsPerServer int `json:"backups_per_server"`
-	// TemplateIDs are the game templates offered; empty offers none.
-	TemplateIDs []string         `json:"template_ids"`
-	TCPPorts    HostingPortRange `json:"tcp_ports"`
-	UDPPorts    HostingPortRange `json:"udp_ports"`
+	BackupsPerServer int              `json:"backups_per_server"`
+	TCPPorts         HostingPortRange `json:"tcp_ports"`
+	UDPPorts         HostingPortRange `json:"udp_ports"`
 	// PublicAddress is the address servers are reached on.
-	PublicAddress string `json:"public_address"`
-	MinVCPU       int    `json:"min_vcpu"`
-	MaxVCPU       int    `json:"max_vcpu"`
-	MinMemoryMB   int64  `json:"min_memory_mb"`
-	MaxMemoryMB   int64  `json:"max_memory_mb"`
-	MinStorageGB  int64  `json:"min_storage_gb"`
-	MaxStorageGB  int64  `json:"max_storage_gb"`
+	PublicAddress string  `json:"public_address"`
+	MinVCPU       float64 `json:"min_vcpu"`
+	MaxVCPU       float64 `json:"max_vcpu"`
+	MinMemoryMB   int64   `json:"min_memory_mb"`
+	MaxMemoryMB   int64   `json:"max_memory_mb"`
+	MinStorageGB  int64   `json:"min_storage_gb"`
+	MaxStorageGB  int64   `json:"max_storage_gb"`
 	// Reserves are held back from the pool's own allocation.
-	ReserveVCPU      int   `json:"reserve_vcpu"`
-	ReserveMemoryMB  int64 `json:"reserve_memory_mb"`
-	ReserveStorageGB int64 `json:"reserve_storage_gb"`
+	ReserveVCPU      float64 `json:"reserve_vcpu"`
+	ReserveMemoryMB  int64   `json:"reserve_memory_mb"`
+	ReserveStorageGB int64   `json:"reserve_storage_gb"`
 	// Placement is "balanced", "pack" or "preferred".
 	Placement      string   `json:"placement"`
 	PreferredNodes []string `json:"preferred_nodes"`
@@ -191,7 +256,7 @@ type HostingServer struct {
 	GameServerID      string
 	TemplateID        string
 	Status            string
-	VCPU              int
+	VCPU              float64
 	MemoryMB          int64
 	StorageGB         int64
 	Spec              HostingServerSpec
@@ -213,6 +278,9 @@ type HostingServerSpec struct {
 	// DiskReady is set once the server's disk image exists and holds its
 	// full allocation on the node's filesystem.
 	DiskReady bool `json:"disk_ready,omitempty"`
+	// StorageSource is where the disk lives: HostingDefaultStorage (or "")
+	// for the node's game server data disk, otherwise a storage pool ID.
+	StorageSource string `json:"storage_source,omitempty"`
 }
 
 // HostingServerFilter narrows ListHostingServers.

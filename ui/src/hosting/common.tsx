@@ -3,7 +3,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import { usePoll } from "../query";
 import { hasGrant } from "../rbac";
 import { useSession } from "../session";
-import { errText, fmtMB, type HostingEvent, type Res, type Task } from "./api";
+import { errText, fmtCPU, fmtMB, type HostingEvent, type Res, type Task } from "./api";
 
 /** useLoad runs a read, keeps its result and error, and can poll. */
 export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], pollMs = 0) {
@@ -38,7 +38,7 @@ export function useHostingGrants() {
 
 /** Meter shows used of total with the numbers, never a bare bar. */
 export function Meter({ label, used, total, unit, pending }: { label: string; used: number; total: number; unit: "vcpu" | "mb" | "gb"; pending?: number }) {
-  const fmt = (v: number) => (unit === "mb" ? fmtMB(v) : unit === "gb" ? `${v} GB` : `${v} vCPU`);
+  const fmt = (v: number) => (unit === "mb" ? fmtMB(v) : unit === "gb" ? `${v} GB` : `${fmtCPU(v)} vCPU`);
   const ratio = total > 0 ? Math.min(1, used / total) : 0;
   const tone = ratio >= 0.95 ? "is-danger" : ratio >= 0.8 ? "is-warn" : "";
   return (

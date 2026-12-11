@@ -38,11 +38,14 @@ func hostingConformance(t *testing.T, s HostingStore, cluster string) {
 		t.Fatal("integration visible from another cluster")
 	}
 	pool := HostingPool{ID: "pool_" + uuid.NewString()[:8], ClusterID: cluster, Name: "P", Spec: HostingPoolSpec{
-		Nodes: []HostingPoolNode{{NodeID: "n1", VCPU: 4, MemoryMB: 8192, StorageGB: 100, Status: "active"}}, UDPPorts: HostingPortRange{From: 30000, To: 30100}}}
+		Nodes: []HostingPoolNode{{NodeID: "n1", VCPU: 4.5, MemoryMB: 8192, StorageGB: 100, Status: "active",
+			Storage: []HostingPoolStorage{{Source: HostingDefaultStorage, StorageGB: 20}, {Source: "sp1", StorageGB: 80}}}},
+		UDPPorts: HostingPortRange{From: 30000, To: 30100}}}
 	if err := s.CreateHostingPool(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	if p, _ := s.GetHostingPool(ctx, cluster, pool.ID); p == nil || p.Spec.Nodes[0].MemoryMB != 8192 || p.Spec.UDPPorts.To != 30100 {
+	if p, _ := s.GetHostingPool(ctx, cluster, pool.ID); p == nil || p.Spec.Nodes[0].MemoryMB != 8192 || p.Spec.UDPPorts.To != 30100 ||
+		p.Spec.Nodes[0].VCPU != 4.5 || p.Spec.Nodes[0].SourceGB("sp1") != 80 {
 		t.Fatalf("pool round trip %+v", p)
 	}
 
@@ -60,10 +63,14 @@ func hostingConformance(t *testing.T, s HostingStore, cluster string) {
 	}
 
 	srv := HostingServer{ID: "srv_" + uuid.NewString()[:8], ClusterID: cluster, IntegrationID: in.ID, PoolID: pool.ID, ExternalServiceID: "svc-1",
-		NodeID: "n1", TemplateID: "t", Status: HostingServerProvisioning, VCPU: 1, MemoryMB: 1024, StorageGB: 10,
-		Spec: HostingServerSpec{Name: "x", Configuration: map[string]string{"A": "b"}}}
+		NodeID: "n1", TemplateID: "t", Status: HostingServerProvisioning, VCPU: 0.5, MemoryMB: 1024, StorageGB: 10,
+		Spec: HostingServerSpec{Name: "x", Configuration: map[string]string{"A": "b"}, StorageSource: "sp1"}}
 	if err := s.CreateHostingServer(ctx, srv); err != nil {
 		t.Fatal(err)
+	}
+	// Half a core and the storage source survive the round trip.
+	if got, _ := s.GetHostingServerByExternal(ctx, in.ID, "svc-1"); got == nil || got.VCPU != 0.5 || got.Spec.StorageSource != "sp1" {
+		t.Fatalf("server round trip %+v", got)
 	}
 	twin := srv
 	twin.ID = "srv_twin"

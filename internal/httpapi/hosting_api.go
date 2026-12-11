@@ -194,18 +194,27 @@ func hostingBaseURL(r *http.Request) string {
 
 func (s *Server) hostingPoolView(snap *hosting.Snapshot, p appdb.HostingPool, in *appdb.HostingIntegration) map[string]any {
 	u := snap.PoolUsage(p)
-	templates := p.Spec.TemplateIDs
-	if in != nil {
-		templates = nil
-		for _, id := range p.Spec.TemplateIDs {
-			if templateAllowed(*in, p, id) {
-				templates = append(templates, id)
+	storage := []map[string]any{}
+	seen := map[string]bool{}
+	for _, pn := range p.Spec.Nodes {
+		n := snap.Nodes[pn.NodeID]
+		for _, st := range pn.Sources() {
+			id := appdb.HostingStorageSource(st.Source)
+			if seen[id] {
+				continue
 			}
+			seen[id] = true
+			src, _ := n.Source(id)
+			var gb int64
+			for _, other := range p.Spec.Nodes {
+				gb += other.SourceGB(id) - snap.CommittedGB(p.ID, other.NodeID, id)
+			}
+			storage = append(storage, map[string]any{"id": id, "name": firstNonEmptyStr(src.Name, id), "kind": src.Kind, "remaining_gb": max(gb, 0)})
 		}
 	}
 	return map[string]any{
 		"id": p.ID, "name": p.Name, "description": p.Spec.Description, "maintenance": p.Spec.Maintenance,
-		"template_ids": nonNil(templates), "backups_per_server": p.Spec.BackupsPerServer,
+		"storage": storage, "backups_per_server": p.Spec.BackupsPerServer,
 		"per_server": map[string]any{
 			"min": hosting.Resources{VCPU: p.Spec.MinVCPU, MemoryMB: p.Spec.MinMemoryMB, StorageGB: p.Spec.MinStorageGB},
 			"max": hosting.Resources{VCPU: p.Spec.MaxVCPU, MemoryMB: p.Spec.MaxMemoryMB, StorageGB: p.Spec.MaxStorageGB},
@@ -254,7 +263,7 @@ func hostingTemplateView(t gameserver.Template) map[string]any {
 	}
 	return map[string]any{
 		"id": t.ID, "name": t.Name, "game": t.Game, "summary": t.Summary, "workload_type": workloadGameServer,
-		"defaults":      hosting.Resources{VCPU: max(t.DefaultCPUs, 1), MemoryMB: int64(max(t.DefaultMemoryMB, t.MinMemoryMB)), StorageGB: int64((t.DefaultDiskMB + 1023) / 1024)},
+		"defaults":      hosting.Resources{VCPU: float64(max(t.DefaultCPUs, 1)), MemoryMB: int64(max(t.DefaultMemoryMB, t.MinMemoryMB)), StorageGB: int64((t.DefaultDiskMB + 1023) / 1024)},
 		"min_memory_mb": t.MinMemoryMB, "configuration": vars, "ports": ports,
 	}
 }
@@ -264,25 +273,10 @@ func (s *Server) hapiTemplates(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	pools, _ := s.Store.ListHostingPools(r.Context(), c.integ.ClusterID)
-	offered := map[string][]string{}
-	for _, p := range pools {
-		if !slices.Contains(c.integ.Spec.PoolIDs, p.ID) {
-			continue
-		}
-		for _, id := range p.Spec.TemplateIDs {
-			if templateAllowed(c.integ, p, id) {
-				offered[id] = append(offered[id], p.ID)
-			}
-		}
-	}
+	// Every game template is offered; the provider picks what it sells.
 	items := []map[string]any{}
 	for _, t := range s.hostingTemplates(r.Context(), c.integ.ClusterID) {
-		if pools, ok := offered[t.ID]; ok {
-			v := hostingTemplateView(t)
-			v["pool_ids"] = pools
-			items = append(items, v)
-		}
+		items = append(items, hostingTemplateView(t))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
@@ -359,9 +353,6 @@ func (s *Server) validateHostingCreate(ctx context.Context, in appdb.HostingInte
 	pool, _ := s.Store.GetHostingPool(ctx, in.ClusterID, req.PoolID)
 	if pool == nil {
 		return nil, hosting.Errf(hosting.CodeNotFound, "pool %s does not exist", req.PoolID)
-	}
-	if !templateAllowed(in, *pool, req.TemplateID) {
-		return nil, hosting.Errf(hosting.CodePermission, "template %s is not offered to this integration in pool %s", req.TemplateID, pool.Name)
 	}
 	tmpl, err := s.resolveTemplate(ctx, in.ClusterID, req.TemplateID)
 	if err != nil {

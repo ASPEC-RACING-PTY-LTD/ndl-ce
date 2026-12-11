@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -42,12 +43,15 @@ type hostingCreateReq struct {
 	Name              string            `json:"name"`
 	Resources         hosting.Resources `json:"resources"`
 	Configuration     map[string]string `json:"configuration"`
+	// Storage names the storage source for the disk (see the pool's
+	// storage list); empty takes the first with room.
+	Storage string `json:"storage,omitempty"`
 }
 
 type hostingResizeReq struct {
-	VCPU      int   `json:"vcpu"`
-	MemoryMB  int64 `json:"memory_mb"`
-	StorageGB int64 `json:"storage_gb"`
+	VCPU      float64 `json:"vcpu"`
+	MemoryMB  int64   `json:"memory_mb"`
+	StorageGB int64   `json:"storage_gb"`
 }
 
 type hostingConfigReq struct {
@@ -321,15 +325,15 @@ func (s *Server) hostingReserve(ctx context.Context, integ appdb.HostingIntegrat
 	if err != nil {
 		return nil, hosting.Errf(hosting.CodeRuntime, "capacity could not be read")
 	}
-	nodeID, herr := snap.Place(hosting.PlaceInput{Integration: integ, Pool: *pool, Want: req.Resources})
+	at, herr := snap.Place(hosting.PlaceInput{Integration: integ, Pool: *pool, Want: req.Resources, Storage: req.Storage})
 	if herr != nil {
 		return nil, herr
 	}
 	srv := appdb.HostingServer{
 		ID: newHostingID("srv_"), ClusterID: integ.ClusterID, IntegrationID: integ.ID, PoolID: pool.ID,
-		ExternalServiceID: req.ExternalServiceID, NodeID: nodeID, TemplateID: req.TemplateID,
-		Status: appdb.HostingServerProvisioning, VCPU: req.Resources.VCPU, MemoryMB: req.Resources.MemoryMB, StorageGB: req.Resources.StorageGB,
-		Spec: appdb.HostingServerSpec{Name: req.Name, Configuration: req.Configuration},
+		ExternalServiceID: req.ExternalServiceID, NodeID: at.NodeID, TemplateID: req.TemplateID,
+		Status: appdb.HostingServerProvisioning, VCPU: hosting.CPU(req.Resources.VCPU), MemoryMB: req.Resources.MemoryMB, StorageGB: req.Resources.StorageGB,
+		Spec: appdb.HostingServerSpec{Name: req.Name, Configuration: req.Configuration, StorageSource: at.Storage},
 	}
 	if err := s.Store.CreateHostingServer(ctx, srv); err != nil {
 		if errors.Is(err, appdb.ErrHostingDuplicate) {
@@ -345,6 +349,10 @@ func (s *Server) saveHostingServer(ctx context.Context, srv *appdb.HostingServer
 		log.Printf("hosting: save server %s: %v", srv.ID, err)
 	}
 }
+
+// wholeCPUs is a managed server's CPU limit as the game server records it:
+// whole cores, rounded up. The container gets the exact fraction.
+func wholeCPUs(v float64) int { return max(int(math.Ceil(v-1e-9)), 1) }
 
 func runtimeErr(err error) *hosting.Error {
 	return hosting.Errf(hosting.CodeRuntime, "%s", gameserver.HumanError(err.Error()))
@@ -378,6 +386,13 @@ func (s *Server) hostingProvision(ctx context.Context, env *hostingTaskEnv) (map
 	gid := srv.GameServerID
 	if env.game == nil {
 		if !srv.Spec.DiskReady {
+			base, err := s.hostingSourceBase(ctx, srv.ClusterID, srv.Spec.StorageSource)
+			if err != nil {
+				return nil, s.hostingAbandon(ctx, env, hosting.Errf(hosting.CodeRuntime, "the storage for the disk could not be prepared: %s", gameserver.HumanError(err.Error())))
+			}
+			if err := ops.PlaceData(ctx, gid, base); err != nil {
+				return nil, s.hostingAbandon(ctx, env, hosting.Errf(hosting.CodeRuntime, "the disk could not be placed: %s", gameserver.HumanError(err.Error())))
+			}
 			if err := ops.SetDiskLimit(ctx, gid, srv.StorageGB*gib, false); err != nil {
 				return nil, s.hostingAbandon(ctx, env, hosting.Errf(hosting.CodeRuntime, "the disk could not be created: %s", gameserver.HumanError(err.Error())))
 			}
@@ -397,7 +412,7 @@ func (s *Server) hostingProvision(ctx context.Context, env *hostingTaskEnv) (map
 		}
 		plan := s.planGameServer(ctx, srv.ClusterID, tmpl, createGameReq{
 			Name: srv.Spec.Name, TemplateID: tmpl.ID, NodeID: srv.NodeID, Env: cfg, Ports: ports,
-			CPUs: srv.VCPU, MemoryBytes: mbBytes(srv.MemoryMB), DiskBytes: srv.StorageGB * gib,
+			CPUs: wholeCPUs(srv.VCPU), MemoryBytes: mbBytes(srv.MemoryMB), DiskBytes: srv.StorageGB * gib,
 		})
 		if !plan.OK {
 			return nil, s.hostingAbandon(ctx, env, hosting.Errf(hosting.CodeInvalidConfig, "%s", strings.Join(plan.Errors, "; ")))
@@ -413,7 +428,7 @@ func (s *Server) hostingProvision(ctx context.Context, env *hostingTaskEnv) (map
 			TemplateID: tmpl.ID, TemplateName: tmpl.Name, Game: tmpl.Game, Implementation: tmpl.Implementation, Family: tmpl.Family,
 			Status: gameserver.StatusPending, DesiredPower: "stopped", Image: plan.Image, ImageLabel: plan.ImageLabel,
 			Startup: tmpl.Startup, EnvJSON: mustJSON(plan.env), PortsJSON: mustJSON(plan.Ports),
-			CPUs: srv.VCPU, MemoryBytes: mbBytes(srv.MemoryMB), DiskBytes: srv.StorageGB * gib, Capabilities: mustJSON(tmpl.Capabilities),
+			CPUs: wholeCPUs(srv.VCPU), MemoryBytes: mbBytes(srv.MemoryMB), DiskBytes: srv.StorageGB * gib, Capabilities: mustJSON(tmpl.Capabilities),
 			DataDir: dir, Autostart: true, CreatedAt: s.now(), UpdatedAt: s.now(),
 		}
 		if err := s.Store.CreateGameServer(ctx, row); err != nil {
@@ -834,7 +849,7 @@ func (s *Server) hostingResize(ctx context.Context, env *hostingTaskEnv) (map[st
 			return revert(hosting.Errf(hosting.CodeRuntime, "the disk could not be resized: %s", gameserver.HumanError(err.Error())))
 		}
 	}
-	g.CPUs, g.MemoryBytes, g.DiskBytes = want.VCPU, mbBytes(want.MemoryMB), want.StorageGB*gib
+	g.CPUs, g.MemoryBytes, g.DiskBytes = wholeCPUs(want.VCPU), mbBytes(want.MemoryMB), want.StorageGB*gib
 	g.UpdatedAt = s.now()
 	_ = s.Store.UpdateGameServer(ctx, *g)
 	h.mu.Lock()

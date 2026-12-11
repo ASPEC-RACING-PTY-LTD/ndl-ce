@@ -94,8 +94,8 @@ func (g GameHost) DiskUsage(ctx context.Context, id string) (storage.SizedDirUsa
 }
 
 // UpdateLimits changes a running server's CPU and memory limits.
-func (g GameHost) UpdateLimits(ctx context.Context, id string, cpus int, memoryBytes int64, noSwap bool) error {
-	_, err := g.call(ctx, gsUpdateLimits, id, gameSpec{CPUs: cpus, Bytes: memoryBytes, NoSwap: noSwap}, nil)
+func (g GameHost) UpdateLimits(ctx context.Context, id string, cpus float64, memoryBytes int64, noSwap bool) error {
+	_, err := g.call(ctx, gsUpdateLimits, id, gameSpec{CPUQuota: cpus, Bytes: memoryBytes, NoSwap: noSwap}, nil)
 	return err
 }
 
@@ -115,8 +115,8 @@ func (g GameHost) PurgeBackups(ctx context.Context, id string) error {
 }
 
 // DataFS reports the game data filesystem's size and use.
-func (g GameHost) DataFS(ctx context.Context) (gameserver.FSTotals, error) {
-	res, err := g.call(ctx, gsDataFS, "", gameSpec{}, nil)
+func (g GameHost) DataFS(ctx context.Context, base string) (gameserver.FSTotals, error) {
+	res, err := g.call(ctx, gsDataFS, "", gameSpec{Base: base}, nil)
 	if err != nil {
 		return gameserver.FSTotals{}, err
 	}
@@ -124,6 +124,24 @@ func (g GameHost) DataFS(ctx context.Context) (gameserver.FSTotals, error) {
 		return gameserver.FSTotals{}, fmt.Errorf("the agent did not report the data filesystem")
 	}
 	return *res.FS, nil
+}
+
+// PlaceData puts a new server's folder on another storage source.
+func (g GameHost) PlaceData(ctx context.Context, id, base string) error {
+	_, err := g.call(ctx, gsPlaceData, id, gameSpec{Base: base}, nil)
+	return err
+}
+
+// HostMemory reports the node's RAM and each game server's use.
+func (g GameHost) HostMemory(ctx context.Context) (gameserver.HostMemory, error) {
+	res, err := g.call(ctx, gsHostMemory, "", gameSpec{}, nil)
+	if err != nil {
+		return gameserver.HostMemory{}, err
+	}
+	if res.Memory == nil {
+		return gameserver.HostMemory{}, fmt.Errorf("the agent did not report memory")
+	}
+	return *res.Memory, nil
 }
 
 // Install runs the install in the agent and polls its progress while it

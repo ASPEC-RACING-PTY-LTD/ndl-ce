@@ -571,6 +571,14 @@ func (s *Server) startGame(ctx context.Context, rt gameserver.Host, row *appdb.G
 		return err
 	}
 	startup := gameserver.ExpandStartup(startCmd, env, gameserver.MemoryMB(row.MemoryBytes), gameserver.PrimaryPort(ports))
+	// A server sold through a hosting integration gets exactly the RAM it
+	// was sold (swap is never extra memory) and its exact CPU share, which
+	// may be a fraction of a core.
+	hosted := s.hostedGame(ctx, row.ClusterID, row.ID)
+	var cpuQuota float64
+	if hosted != nil {
+		cpuQuota = hosted.VCPU
+	}
 	cid, err := rt.Start(ctx, gameserver.RunSpec{
 		ID: row.ID, Image: row.Image, Startup: startup, Env: env, Ports: ports,
 		CPUs: row.CPUs, MemoryBytes: row.MemoryBytes, WorkDir: tmpl.WorkingDir,
@@ -581,9 +589,8 @@ func (s *Server) startGame(ctx context.Context, rt gameserver.Host, row *appdb.G
 		// server cannot add one of its own. Mounted on every start, so
 		// turning sync on later needs no restart.
 		WorkshopSync: gameserver.WorkshopSyncSupported(tmpl),
-		// A server sold through a hosting integration gets exactly the RAM
-		// it was sold: swap is never extra memory.
-		NoSwap: s.hostedGame(ctx, row.ClusterID, row.ID) != nil,
+		NoSwap:       hosted != nil,
+		CPUQuota:     cpuQuota,
 	})
 	if err != nil {
 		return err

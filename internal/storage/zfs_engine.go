@@ -412,9 +412,10 @@ func (e ZFSEngine) sendTo(ctx context.Context, argv []string, dest string) error
 	return os.WriteFile(dest, []byte(out), 0o600)
 }
 
-// BackupDatasets are the fixed datasets No-dal keeps backup data in on a
-// ZFS pool: the deduplicating repository and file-copy targets.
-var BackupDatasets = map[string]bool{"ndl-backup-repo": true, "ndl-backups": true}
+// BackupDatasets are the fixed datasets No-dal keeps its own data in on a
+// ZFS pool: the deduplicating backup repository, file-copy backup targets
+// and managed (hosting) game servers' disks.
+var BackupDatasets = map[string]bool{"ndl-backup-repo": true, "ndl-backups": true, "ndl-hosting": true}
 
 // ensureDataset makes sure pool/<VolumeID> exists as its own filesystem,
 // mounted at DestPath, and returns the mount in BackendRef. Pools are

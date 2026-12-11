@@ -61,7 +61,6 @@ func (m *Memory) PutHostingSettings(_ context.Context, s HostingSettings) error 
 func cloneIntegration(in HostingIntegration) HostingIntegration {
 	in.Spec.PoolIDs = slices.Clone(in.Spec.PoolIDs)
 	in.Spec.WorkloadTypes = slices.Clone(in.Spec.WorkloadTypes)
-	in.Spec.TemplateIDs = slices.Clone(in.Spec.TemplateIDs)
 	in.Spec.Permissions = slices.Clone(in.Spec.Permissions)
 	in.Spec.AllowedIPs = slices.Clone(in.Spec.AllowedIPs)
 	in.Spec.ConsoleCommands = slices.Clone(in.Spec.ConsoleCommands)
@@ -224,7 +223,9 @@ func (m *Memory) TouchHostingCredential(_ context.Context, id string, at time.Ti
 
 func clonePool(p HostingPool) HostingPool {
 	p.Spec.Nodes = slices.Clone(p.Spec.Nodes)
-	p.Spec.TemplateIDs = slices.Clone(p.Spec.TemplateIDs)
+	for i := range p.Spec.Nodes {
+		p.Spec.Nodes[i].Storage = slices.Clone(p.Spec.Nodes[i].Storage)
+	}
 	p.Spec.PreferredNodes = slices.Clone(p.Spec.PreferredNodes)
 	return p
 }

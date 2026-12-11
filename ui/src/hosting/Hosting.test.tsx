@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_SECTIONS, visibleSections } from "../nav/sections";
+import { ADMIN_SECTIONS, INSTANCE_SECTIONS, visibleSections } from "../nav/sections";
+import { modernNav } from "../nav/sidebar";
 import { SessionProvider } from "../session";
 import { hostingPage } from "./HostingRoutes";
 
@@ -20,7 +21,7 @@ const usage = {
 const pool = {
   id: "pool_1",
   name: "Game pool",
-  spec: { template_ids: ["ndl-valheim"], placement: "balanced", maintenance: false, max_servers: 0, tcp_ports: { from: 0, to: 0 }, udp_ports: { from: 30000, to: 30999 } },
+  spec: { placement: "balanced", maintenance: false, max_servers: 0, tcp_ports: { from: 0, to: 0 }, udp_ports: { from: 30000, to: 30999 } },
   usage,
   nodes: [],
 };
@@ -32,7 +33,6 @@ const integration = {
     description: "",
     pool_ids: ["pool_1"],
     workload_types: ["game_server"],
-    template_ids: [],
     max_servers: 0,
     max_vcpu: 0,
     max_memory_mb: 0,
@@ -69,6 +69,58 @@ const meta = {
   limitations: [],
 };
 
+const source = (id: string, name: string, kind: string, physical: number, external: number) => ({
+  id,
+  name,
+  kind,
+  physical_gb: physical,
+  external_gb: external,
+  reserve_gb: 0,
+  usable: true,
+});
+const nodeUsage = [
+  {
+    node: {
+      id: "n1",
+      name: "local",
+      physical: res(24, 63488, 4500),
+      known: true,
+      external: res(0, 24576, 2700),
+      workload_limits: res(79, 130048, 0),
+      memory_measured: true,
+      storage: [source("game-data", "Game server data disk", "game_data", 800, 520), source("zfs1", "storage", "zfs", 3700, 2180)],
+      game_capable: true,
+    },
+    host_reserve: res(0, 0, 0),
+    pools_allocated: res(0, 0, 0),
+    committed: res(0, 0, 0),
+    unallocated: res(24, 38912, 1800),
+    storage: [
+      { source: source("game-data", "Game server data disk", "game_data", 800, 520), pools_allocated_gb: 0, committed_gb: 0, unallocated_gb: 280 },
+      { source: source("zfs1", "storage", "zfs", 3700, 2180), pools_allocated_gb: 0, committed_gb: 0, unallocated_gb: 1520 },
+    ],
+  },
+  {
+    node: {
+      id: "n2",
+      name: "gunceler-motors",
+      physical: res(16, 15769, 0),
+      known: true,
+      external: res(0, 0, 0),
+      workload_limits: res(0, 0, 0),
+      memory_measured: false,
+      storage: [],
+      game_capable: false,
+      reason: "game servers run on the control node only",
+    },
+    host_reserve: res(0, 0, 0),
+    pools_allocated: res(0, 0, 0),
+    committed: res(0, 0, 0),
+    unallocated: res(16, 0, 0),
+    storage: [],
+  },
+];
+
 type Call = { method: string; path: string; body?: string; headers: Headers };
 
 function mock(user = me, enabled = true) {
@@ -97,6 +149,8 @@ function mock(user = me, enabled = true) {
       "GET /api/v1/hosting/integrations/int_1": integration,
       "GET /api/v1/hosting/meta": meta,
       "GET /api/v1/hosting/pools": { items: [pool] },
+      "GET /api/v1/hosting/nodes": { items: nodeUsage, host_reserve: res(0, 0, 0) },
+      "POST /api/v1/hosting/pools": { ...pool, id: "pool_2" },
       "GET /api/v1/hosting/templates": { items: [] },
       "GET /api/v1/hosting/tasks": { items: [] },
       "POST /api/v1/hosting/integrations/int_1/credentials": {
@@ -163,6 +217,13 @@ describe("Hosting", () => {
     expect(visibleSections(ADMIN_SECTIONS, admin, () => true).some((s) => s.id === "hosting")).toBe(true);
     expect(visibleSections(ADMIN_SECTIONS, admin, (id) => id !== "hosting").some((s) => s.id === "hosting")).toBe(false);
     expect(visibleSections(ADMIN_SECTIONS, { roles: ["user"] } as never, () => true).some((s) => s.id === "hosting")).toBe(false);
+    // The sidebar of the default layout draws it, with its pages one click away.
+    const groups = modernNav(visibleSections(INSTANCE_SECTIONS, admin, () => true), visibleSections(ADMIN_SECTIONS, admin, () => true));
+    const hosting = groups.find((g) => g.label === "Hosting");
+    expect(hosting?.items.map((i) => i.href)).toContain("/hosting");
+    expect(hosting?.items.map((i) => i.label)).toContain("Resource Pools");
+    const off = modernNav(visibleSections(INSTANCE_SECTIONS, admin, (id) => id !== "hosting"), visibleSections(ADMIN_SECTIONS, admin, (id) => id !== "hosting"));
+    expect(off.some((g) => g.label === "Hosting")).toBe(false);
   });
 
   it("shows committed against allocatable with real numbers", async () => {
@@ -216,5 +277,42 @@ describe("Hosting", () => {
     show("/hosting/servers/srv_1");
     // A plain user has no hosting.read, so the page is forbidden.
     expect(await screen.findByRole("heading", { name: "Forbidden" })).toBeVisible();
+  });
+
+  it("creates a pool from a node with GB memory, half cores and storage from two places", async () => {
+    const calls = mock();
+    show("/hosting/pools");
+    fireEvent.click(await screen.findByRole("button", { name: "New pool" }));
+    // Every node is listed; one that cannot run game servers says why and cannot be ticked.
+    expect(await screen.findByRole("checkbox", { name: "Use gunceler-motors" })).toBeDisabled();
+    expect(screen.getByText(/Cannot run managed game servers: game servers run on the control node only/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Aspec games" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Use local" }));
+    expect(screen.getByText(/Free for this pool: 24 vCPU, 38 GB RAM/)).toBeVisible();
+    const field = (id: string) => document.getElementById(id) as HTMLInputElement;
+    fireEvent.change(field("pn-cpu-0"), { target: { value: "8.5" } });
+    fireEvent.change(field("pn-mem-0"), { target: { value: "16" } });
+    fireEvent.change(screen.getByLabelText("Storage: local disk"), { target: { value: "20" } });
+    fireEvent.change(screen.getByLabelText("Storage: storage"), { target: { value: "800" } });
+    expect(screen.getByText("1520 GB free (ZFS pool)")).toBeVisible();
+    // No template picking: every template is offered.
+    expect(screen.queryByText(/Filter templates/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Create pool" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/api/v1/hosting/pools")).toBe(true));
+    const body = JSON.parse(calls.find((c) => c.method === "POST" && c.path === "/api/v1/hosting/pools")?.body ?? "{}");
+    expect(body.template_ids).toBeUndefined();
+    expect(body.nodes).toEqual([
+      {
+        node_id: "n1",
+        vcpu: 8.5,
+        memory_mb: 16384,
+        storage_gb: 820,
+        storage: [
+          { source: "game-data", storage_gb: 20 },
+          { source: "zfs1", storage_gb: 800 },
+        ],
+        status: "active",
+      },
+    ]);
   });
 });

@@ -16,15 +16,34 @@ export type PoolUsage = {
   servers: number;
 };
 
+/** A place on a node a managed server's disk can live. */
+export type StorageSource = {
+  id: string;
+  name: string;
+  kind: "game_data" | "directory" | "zfs" | string;
+  physical_gb: number;
+  external_gb: number;
+  reserve_gb: number;
+  usable: boolean;
+  reason?: string;
+};
+
 export type HostingNode = {
   id: string;
   name: string;
   physical: Res;
   known: boolean;
+  /** RAM in use now outside managed servers, and disk used on each source. */
   external: Res;
+  /** What other workloads may use at most; shown, not subtracted. */
+  workload_limits: Res;
+  memory_measured: boolean;
+  storage: StorageSource[];
   game_capable: boolean;
   reason?: string;
 };
+
+export type SourceUsage = { source: StorageSource; pools_allocated_gb: number; committed_gb: number; unallocated_gb: number };
 
 export type NodeUsage = {
   node: HostingNode;
@@ -32,18 +51,29 @@ export type NodeUsage = {
   pools_allocated: Res;
   committed: Res;
   unallocated: Res;
+  storage: SourceUsage[];
 };
+
+export const DEFAULT_STORAGE = "game-data";
 
 export type PortRange = { from: number; to: number };
 
-export type PoolNode = { node_id: string; vcpu: number; memory_mb: number; storage_gb: number; status: "active" | "maintenance" | "draining" };
+export type PoolStorage = { source: string; storage_gb: number };
+
+export type PoolNode = {
+  node_id: string;
+  vcpu: number;
+  memory_mb: number;
+  storage_gb: number;
+  storage?: PoolStorage[];
+  status: "active" | "maintenance" | "draining";
+};
 
 export type PoolSpec = {
   description: string;
   nodes: PoolNode[];
   max_servers: number;
   backups_per_server: number;
-  template_ids: string[];
   tcp_ports: PortRange;
   udp_ports: PortRange;
   public_address: string;
@@ -70,6 +100,7 @@ export type PoolNodeView = {
   servers: number;
   eligible: boolean;
   reason?: string;
+  storage?: { source: string; name: string; kind: string; allocated_gb: number; committed_gb: number }[];
 };
 
 export type Pool = {
@@ -86,7 +117,6 @@ export type IntegrationSpec = {
   description: string;
   pool_ids: string[];
   workload_types: string[];
-  template_ids: string[];
   max_servers: number;
   max_vcpu: number;
   max_memory_mb: number;
@@ -248,8 +278,6 @@ export type Template = {
   min_memory_mb: number;
   configuration: { key: string; name: string; description?: string; required?: boolean; secret?: boolean }[];
   ports: { name: string; protocol: string }[];
-  pool_ids: string[];
-  integration_ids: string[];
 };
 
 export type CheckResult = { name: string; ok: boolean; detail: string };
@@ -363,7 +391,30 @@ export function fmtMB(mb: number): string {
   return `${mb} MB`;
 }
 
+/** fmtCPU prints a vCPU amount without float noise (0.1 + 0.2 is 0.3). */
+export function fmtCPU(v: number): string {
+  return String(Math.round(v * 1000) / 1000);
+}
+
 export function fmtRes(r: Res | undefined): string {
   if (!r) return "–";
-  return `${r.vcpu} vCPU · ${fmtMB(r.memory_mb)} RAM · ${r.storage_gb} GB disk`;
+  return `${fmtCPU(r.vcpu)} vCPU · ${fmtMB(r.memory_mb)} RAM · ${r.storage_gb} GB disk`;
+}
+
+/** gbToMB turns a GB field (decimals allowed, 0.5 is 512 MB) into MB. */
+export function gbToMB(v: string): number {
+  const n = Number(v.trim());
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 1024) : 0;
+}
+
+/** mbToGB shows MB as a GB field value; 0 is empty. */
+export function mbToGB(mb: number | undefined): string {
+  if (!mb) return "";
+  return String(Math.round((mb / 1024) * 1000) / 1000);
+}
+
+/** cpuValue reads a vCPU field: steps of 0.1, empty is 0. */
+export function cpuValue(v: string): number {
+  const n = Number(v.trim());
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 10) / 10 : 0;
 }

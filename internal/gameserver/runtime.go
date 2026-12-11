@@ -148,8 +148,25 @@ func (r *Runtime) runWithEnv(ctx context.Context, extra []string, name string, a
 	return buf.Bytes(), err
 }
 
+// DataDir is where a server's files live. A server whose disk was placed
+// on another storage source has a link here to its folder there.
 func (r *Runtime) DataDir(id string) string {
+	p := r.dataLink(id)
+	if target, err := os.Readlink(p); err == nil && filepath.IsAbs(target) {
+		return filepath.Clean(target)
+	}
+	return p
+}
+
+// dataLink is the server's folder, or its link, under the runtime root.
+func (r *Runtime) dataLink(id string) string {
 	return filepath.Join(r.Root, "gameservers", id)
+}
+
+// placedData reports whether the server's folder is on another source.
+func (r *Runtime) placedData(id string) bool {
+	st, err := os.Lstat(r.dataLink(id))
+	return err == nil && st.Mode()&os.ModeSymlink != 0
 }
 
 func (r *Runtime) EnsureData(id string) (string, error) {
@@ -165,12 +182,15 @@ func containerName(id string) string {
 }
 
 type RunSpec struct {
-	ID          string
-	Image       string
-	Startup     string
-	Env         map[string]string
-	Ports       []Port
-	CPUs        int
+	ID      string
+	Image   string
+	Startup string
+	Env     map[string]string
+	Ports   []Port
+	CPUs    int
+	// CPUQuota, when set, is a CPU limit that may be a fraction (0.5 is half
+	// of one core's time). It wins over CPUs.
+	CPUQuota    float64 `json:",omitempty"`
 	MemoryBytes int64
 	WorkDir     string
 	// Dependencies are Debian packages layered onto Image before start.
@@ -266,7 +286,9 @@ func (r *Runtime) Start(ctx context.Context, spec RunSpec) (string, error) {
 			args = append(args, "--memory-swap", strconv.FormatInt(spec.MemoryBytes, 10))
 		}
 	}
-	if spec.CPUs > 0 {
+	if spec.CPUQuota > 0 {
+		args = append(args, "--cpus", strconv.FormatFloat(spec.CPUQuota, 'f', -1, 64))
+	} else if spec.CPUs > 0 {
 		args = append(args, "--cpus", strconv.Itoa(spec.CPUs))
 	}
 	if netMode != "host" {

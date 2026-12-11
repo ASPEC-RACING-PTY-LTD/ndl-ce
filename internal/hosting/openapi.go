@@ -53,13 +53,13 @@ func OpenAPI(baseURL, integrationName string) map[string]any {
 		return op(summary, scope, map[string]any{"parameters": []any{ext, idem}}, taskAccepted)
 	}
 	res := map[string]any{"type": "object", "properties": map[string]any{
-		"vcpu": map[string]any{"type": "integer", "minimum": 1}, "memory_mb": map[string]any{"type": "integer", "minimum": 128}, "storage_gb": map[string]any{"type": "integer", "minimum": 1},
+		"vcpu": map[string]any{"type": "number", "minimum": 0.1, "multipleOf": 0.1, "description": "CPU cores; fractions are a share of one core's time (0.5 is half a core)"}, "memory_mb": map[string]any{"type": "integer", "minimum": 128}, "storage_gb": map[string]any{"type": "integer", "minimum": 1},
 	}}
 	paths := map[string]any{
 		"/ping":         map[string]any{"get": op("Check the key and see what it may do (creates nothing)", "", nil, map[string]any{"200": resp("The key works", nil)})},
 		"/openapi.json": map[string]any{"get": op("This document", "", nil, map[string]any{"200": resp("OpenAPI document", nil)})},
 		"/pools":        map[string]any{"get": op("Pools this integration may use, with remaining capacity", ScopeCatalogRead, nil, map[string]any{"200": resp("Pools", nil)})},
-		"/templates":    map[string]any{"get": op("Templates offered to this integration, with the settings it may change", ScopeCatalogRead, nil, map[string]any{"200": resp("Templates", nil)})},
+		"/templates":    map[string]any{"get": op("Every game template, with the settings it may change; you choose which to sell", ScopeCatalogRead, nil, map[string]any{"200": resp("Templates", nil)})},
 		"/capacity":     map[string]any{"get": op("Quota and pool capacity", ScopeCatalogRead, nil, map[string]any{"200": resp("Capacity", nil)})},
 		"/servers": map[string]any{
 			"get": op("List this integration's servers", ScopeServersRead, nil, map[string]any{"200": resp("Servers", map[string]any{"type": "object", "properties": map[string]any{"items": map[string]any{"type": "array", "items": ref("Server")}}})}),
@@ -142,6 +142,7 @@ func OpenAPI(baseURL, integrationName string) map[string]any {
 					"pool_id":             map[string]any{"type": "string"}, "template_id": map[string]any{"type": "string"},
 					"name": map[string]any{"type": "string", "maxLength": 60}, "resources": map[string]any{"$ref": "#/components/schemas/Resources"},
 					"configuration": map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "Template settings from /templates"},
+					"storage":       map[string]any{"type": "string", "description": "Storage for the disk, an id from the pool's storage list; omitted takes the first with room"},
 				}},
 				"Server": map[string]any{"type": "object", "properties": map[string]any{
 					"id": map[string]any{"type": "string"}, "external_service_id": map[string]any{"type": "string"}, "pool_id": map[string]any{"type": "string"},

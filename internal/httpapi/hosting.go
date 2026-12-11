@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -19,6 +20,7 @@ import (
 	"github.com/no-dal/ndl-ce/internal/features"
 	"github.com/no-dal/ndl-ce/internal/gameserver"
 	"github.com/no-dal/ndl-ce/internal/hosting"
+	"github.com/no-dal/ndl-ce/internal/storage"
 )
 
 // Hosting provider integration (Add Features > Hosting Provider
@@ -44,6 +46,11 @@ type hostingState struct {
 	runMu    sync.Mutex
 	inflight map[string]string // task id -> server id
 	alerts   map[string]time.Time
+
+	memMu  sync.Mutex
+	mem    gameserver.HostMemory
+	memErr error
+	memAt  time.Time
 }
 
 func (s *Server) hostingInit() *hostingState {
@@ -124,13 +131,13 @@ func (s *Server) hostingSnapshot(ctx context.Context, clusterID string) (*hostin
 		return nil, err
 	}
 	hostedGames := map[string]bool{}
-	var readyStorage int64 // GB of hosted disks that already hold their space
+	readyGB := map[string]int64{} // GB of hosted disks that already hold their space, by source
 	for _, srv := range snap.Servers {
 		if srv.GameServerID != "" {
 			hostedGames[srv.GameServerID] = true
 		}
 		if srv.Spec.DiskReady {
-			readyStorage += srv.StorageGB
+			readyGB[appdb.HostingStorageSource(srv.Spec.StorageSource)] += srv.StorageGB
 		}
 	}
 	control, _ := s.Store.GetNode(ctx, clusterID)
@@ -142,44 +149,60 @@ func (s *Server) hostingSnapshot(ctx context.Context, clusterID string) (*hostin
 	if control != nil && !slices.ContainsFunc(nodes, func(n appdb.Node) bool { return n.ID == control.ID }) {
 		nodes = append(nodes, *control)
 	}
+	pools, _ := s.Store.ListStoragePools(ctx, clusterID)
 	for _, n := range nodes {
 		if n.RevokedAt != nil {
 			continue
 		}
-		node := hosting.Node{ID: n.ID, Name: firstNonEmptyStr(n.Name, n.Hostname, n.ID)}
+		node := hosting.Node{ID: n.ID, Name: firstNonEmptyStr(n.Name, n.Hostname, n.ID), Storage: []hosting.StorageSource{}}
 		if inv, _ := s.Store.GetInventory(ctx, n.ID); inv != nil {
 			if parsed, ok := decodeInv(inv); ok && parsed.CPU.Threads > 0 && parsed.Memory.TotalBytes > 0 {
 				node.Known = true
-				node.Physical.VCPU = parsed.CPU.Threads
+				node.Physical.VCPU = float64(parsed.CPU.Threads)
 				node.Physical.MemoryMB = int64(parsed.Memory.TotalBytes >> 20)
 			}
 		}
-		if n.ID == controlID {
-			ops := s.hostedOps()
-			switch {
-			case ops == nil:
-				node.Reason = "this game host cannot enforce disk limits"
-			case s.gameRuntimeReady(ctx) != nil:
-				node.Reason = "the game server runtime is not ready"
-			default:
-				fs, ferr := ops.DataFS(ctx)
-				if ferr != nil {
-					node.Reason = "the game server disk cannot be measured: " + ferr.Error()
-				} else {
-					node.Physical.StorageGB = fs.TotalBytes / gib
-					// Hosted disks are fully allocated on the filesystem, so
-					// what they hold is part of UsedBytes; the rest is
-					// everything else on the disk.
-					other := int64(math.Ceil(float64(fs.UsedBytes)/float64(gib))) - readyStorage
-					node.External.StorageGB = max(other, 0)
-					node.GameCapable = node.Known
-					if !node.Known {
-						node.Reason = "the node has not reported its hardware"
+		if n.ID != controlID {
+			node.Reason = "game servers run on the control node only"
+			snap.Nodes[n.ID] = node
+			continue
+		}
+		ops := s.hostedOps()
+		switch {
+		case ops == nil:
+			node.Reason = "this game host cannot enforce disk limits"
+		case s.gameRuntimeReady(ctx) != nil:
+			node.Reason = "the game server runtime is not ready"
+		default:
+			node.GameCapable = node.Known
+			if !node.Known {
+				node.Reason = "the node has not reported its hardware"
+			}
+			if mem, merr := s.hostingMemory(ctx, ops); merr == nil {
+				node.MemoryMeasured = true
+				node.Physical.MemoryMB = mem.TotalBytes >> 20
+				var hosted int64
+				for id, b := range mem.Servers {
+					if hostedGames[id] {
+						hosted += b
+					}
+				}
+				node.External.MemoryMB = max((mem.TotalBytes-mem.AvailableBytes-hosted)>>20, 0)
+			}
+			node.Storage = append(node.Storage, s.hostingDefaultSource(ctx, ops, snap.Settings, readyGB))
+			for _, p := range pools {
+				if p.NodeID == n.ID {
+					if st, ok := hostingPoolSource(p, readyGB); ok {
+						node.Storage = append(node.Storage, st)
 					}
 				}
 			}
-		} else {
-			node.Reason = "game servers run on the control node only"
+			for _, st := range node.Storage {
+				if st.Usable {
+					node.Physical.StorageGB += st.PhysicalGB
+					node.External.StorageGB += st.ExternalGB
+				}
+			}
 		}
 		snap.Nodes[n.ID] = node
 	}
@@ -191,10 +214,13 @@ func (s *Server) hostingSnapshot(ctx context.Context, clusterID string) (*hostin
 	}
 	if wls, err := s.Store.ListWorkloads(ctx, clusterID); err == nil {
 		for _, wl := range wls {
+			if wl.Status != "running" {
+				continue
+			}
 			id := nodeOf(firstNonEmptyStr(wl.NodeID, wl.OwnerNodeID))
 			if node, ok := snap.Nodes[id]; ok {
-				node.External.VCPU += wl.CPUs
-				node.External.MemoryMB += wl.MemoryBytes >> 20
+				node.WorkloadLimits.VCPU += float64(wl.CPUs)
+				node.WorkloadLimits.MemoryMB += wl.MemoryBytes >> 20
 				snap.Nodes[id] = node
 			}
 		}
@@ -206,13 +232,100 @@ func (s *Server) hostingSnapshot(ctx context.Context, clusterID string) (*hostin
 			}
 			id := nodeOf(g.NodeID)
 			if node, ok := snap.Nodes[id]; ok {
-				node.External.VCPU += g.CPUs
-				node.External.MemoryMB += g.MemoryBytes >> 20
+				node.WorkloadLimits.VCPU += float64(g.CPUs)
+				node.WorkloadLimits.MemoryMB += g.MemoryBytes >> 20
 				snap.Nodes[id] = node
 			}
 		}
 	}
 	return snap, nil
+}
+
+// hostingMemoryTTL is how long one memory reading is reused. Reading it
+// samples every running game server, which takes a moment.
+const hostingMemoryTTL = 10 * time.Second
+
+// hostingMemory is the control node's RAM and what each game server uses,
+// read at most once every hostingMemoryTTL.
+func (s *Server) hostingMemory(ctx context.Context, ops gameserver.HostedOps) (gameserver.HostMemory, error) {
+	h := s.hostingInit()
+	h.memMu.Lock()
+	defer h.memMu.Unlock()
+	if !h.memAt.IsZero() && time.Since(h.memAt) < hostingMemoryTTL {
+		return h.mem, h.memErr
+	}
+	h.mem, h.memErr = ops.HostMemory(ctx)
+	h.memAt = time.Now()
+	return h.mem, h.memErr
+}
+
+// hostingDefaultSource is the control node's game server data disk.
+func (s *Server) hostingDefaultSource(ctx context.Context, ops gameserver.HostedOps, st appdb.HostingSettings, readyGB map[string]int64) hosting.StorageSource {
+	src := hosting.StorageSource{ID: appdb.HostingDefaultStorage, Name: "Game server data disk", Kind: "game_data", ReserveGB: st.HostReserveStorageGB}
+	fs, err := ops.DataFS(ctx, "")
+	if err != nil {
+		src.Reason = "the game server disk cannot be measured: " + err.Error()
+		return src
+	}
+	src.Usable = true
+	src.PhysicalGB = fs.TotalBytes / gib
+	// Hosted disks are fully allocated on the filesystem, so what they hold
+	// is part of UsedBytes; the rest is everything else on the disk.
+	other := int64(math.Ceil(float64(fs.UsedBytes)/float64(gib))) - readyGB[appdb.HostingDefaultStorage]
+	src.ExternalGB = max(other, 0)
+	return src
+}
+
+// hostingPoolSource offers a storage pool on the control node as a place
+// for managed servers' disks. Pools on the host's own root filesystem are
+// the game server data disk already, so they are left out.
+func hostingPoolSource(p appdb.StoragePool, readyGB map[string]int64) (hosting.StorageSource, bool) {
+	var backing storage.BackingIdentity
+	_ = json.Unmarshal(p.Backing, &backing)
+	if backing.RootBacked {
+		return hosting.StorageSource{}, false
+	}
+	src := hosting.StorageSource{ID: p.ID, Name: p.Name, Kind: p.BackendType}
+	switch {
+	case p.BackendType != storage.BackendDirectory && p.BackendType != storage.BackendZFS:
+		src.Reason = "this pool holds block volumes only"
+	case !poolUsable(p):
+		src.Reason = firstNonEmptyStr(p.Reason, "the pool is "+p.Status)
+	case strings.TrimSpace(p.RootPath) == "" || !filepath.IsAbs(p.RootPath):
+		src.Reason = "the pool has no folder on the host"
+	case p.TotalBytes == nil || p.UsableBytes == nil || *p.TotalBytes <= 0:
+		src.Reason = "the pool's size is not known yet"
+	default:
+		src.Usable = true
+		src.PhysicalGB = *p.TotalBytes / gib
+		used := int64(math.Ceil(float64(*p.TotalBytes-*p.UsableBytes) / float64(gib)))
+		src.ExternalGB = max(used-readyGB[p.ID], 0)
+	}
+	return src, true
+}
+
+// hostingSourceBase prepares where a server's folder goes on a storage
+// source and returns it; "" is the default data disk. A ZFS pool gets its
+// own mounted dataset, since a ZFS pool's folder is on the root disk.
+func (s *Server) hostingSourceBase(ctx context.Context, clusterID, source string) (string, error) {
+	source = appdb.HostingStorageSource(source)
+	if source == appdb.HostingDefaultStorage {
+		return "", nil
+	}
+	pools, err := s.Store.ListStoragePools(ctx, clusterID)
+	if err != nil {
+		return "", err
+	}
+	for _, p := range pools {
+		if p.ID != source {
+			continue
+		}
+		if p.BackendType == storage.BackendZFS {
+			return s.zfsBackupDataset(ctx, p, "ndl-hosting", filepath.Join(p.RootPath, "hosting"))
+		}
+		return filepath.Join(p.RootPath, "hosting"), nil
+	}
+	return "", fmt.Errorf("storage pool %s no longer exists", source)
 }
 
 // hostingNote records an activity line and an audit entry.
@@ -289,15 +402,6 @@ func (s *Server) hostingTemplates(ctx context.Context, clusterID string) []games
 	}
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
 	return out
-}
-
-// templateAllowed reports whether an integration may use a template in a
-// pool: the pool must offer it, and the integration must not exclude it.
-func templateAllowed(in appdb.HostingIntegration, pool appdb.HostingPool, templateID string) bool {
-	if !slices.Contains(pool.Spec.TemplateIDs, templateID) {
-		return false
-	}
-	return len(in.Spec.TemplateIDs) == 0 || slices.Contains(in.Spec.TemplateIDs, templateID)
 }
 
 // hostingVariables are the template settings an integration may set:
@@ -456,7 +560,7 @@ func writeHostingErr(w http.ResponseWriter, e *hosting.Error) {
 func mbBytes(mb int64) int64 { return mb << 20 }
 
 func fmtRes(r hosting.Resources) string {
-	return fmt.Sprintf("%d vCPU, %d MB RAM, %d GB disk", r.VCPU, r.MemoryMB, r.StorageGB)
+	return fmt.Sprintf("%s vCPU, %s RAM, %d GB disk", hosting.FmtCPU(r.VCPU), hosting.FmtMB(r.MemoryMB), r.StorageGB)
 }
 
 // refuseHostedChange stops a change to a managed server's game server that

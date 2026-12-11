@@ -173,7 +173,14 @@ func (h *LocalHost) RemoveData(ctx context.Context, id string) error {
 	if err := h.releaseQuota(ctx, id); err != nil {
 		return err
 	}
-	return os.RemoveAll(dir)
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	// A folder placed on another storage source leaves its link behind.
+	if h.RT.placedData(id) {
+		return os.Remove(h.RT.dataLink(id))
+	}
+	return nil
 }
 
 // Install routes the runtime's progress callbacks to the caller of this

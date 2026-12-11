@@ -9,15 +9,39 @@ import { confirmAction } from "../confirm";
 import { formatBytes } from "../format";
 import { navigate } from "../router";
 import { Dialog } from "../ui/Dialog";
-import { errText, fmtMB, fmtRes, hostingApi, type ManagedServer, type NodeUsage, type Pool, type PoolNode, type PoolSpec, type Template } from "./api";
+import {
+  DEFAULT_STORAGE,
+  cpuValue,
+  errText,
+  fmtCPU,
+  fmtMB,
+  fmtRes,
+  gbToMB,
+  hostingApi,
+  mbToGB,
+  type ManagedServer,
+  type NodeUsage,
+  type Pool,
+  type PoolNode,
+  type PoolSpec,
+} from "./api";
 import { EventList, Meter, ResMeters, Section, ServerStatus, num, useHostingGrants, useLoad } from "./common";
 import { TaskTable } from "./OverviewPages";
+
+type NodeForm = {
+  node_id: string;
+  use: boolean;
+  vcpu: string;
+  memory_gb: string;
+  /** GB per storage source id. */
+  storage: Record<string, string>;
+  status: PoolNode["status"];
+};
 
 type PoolForm = {
   name: string;
   description: string;
-  nodes: { node_id: string; vcpu: string; memory_mb: string; storage_gb: string; status: PoolNode["status"] }[];
-  template_ids: string[];
+  nodes: NodeForm[];
   max_servers: string;
   backups_per_server: string;
   tcp_from: string;
@@ -27,12 +51,12 @@ type PoolForm = {
   public_address: string;
   min_vcpu: string;
   max_vcpu: string;
-  min_memory_mb: string;
-  max_memory_mb: string;
+  min_memory_gb: string;
+  max_memory_gb: string;
   min_storage_gb: string;
   max_storage_gb: string;
   reserve_vcpu: string;
-  reserve_memory_mb: string;
+  reserve_memory_gb: string;
   reserve_storage_gb: string;
   placement: PoolSpec["placement"];
   preferred_nodes: string[];
@@ -41,13 +65,26 @@ type PoolForm = {
 
 const s = (v: number | undefined) => (v ? String(v) : "");
 
+function nodeStorage(n: PoolNode): Record<string, string> {
+  const out: Record<string, string> = {};
+  const list = n.storage?.length ? n.storage : n.storage_gb ? [{ source: DEFAULT_STORAGE, storage_gb: n.storage_gb }] : [];
+  for (const st of list) out[st.source || DEFAULT_STORAGE] = s(st.storage_gb);
+  return out;
+}
+
 function poolForm(p?: Pool): PoolForm {
   const sp = p?.spec;
   return {
     name: p?.name ?? "",
     description: sp?.description ?? "",
-    nodes: (sp?.nodes ?? []).map((n) => ({ node_id: n.node_id, vcpu: s(n.vcpu), memory_mb: s(n.memory_mb), storage_gb: s(n.storage_gb), status: n.status || "active" })),
-    template_ids: sp?.template_ids ?? [],
+    nodes: (sp?.nodes ?? []).map((n) => ({
+      node_id: n.node_id,
+      use: true,
+      vcpu: s(n.vcpu),
+      memory_gb: mbToGB(n.memory_mb),
+      storage: nodeStorage(n),
+      status: n.status || "active",
+    })),
     max_servers: s(sp?.max_servers),
     backups_per_server: s(sp?.backups_per_server),
     tcp_from: s(sp?.tcp_ports.from),
@@ -57,12 +94,12 @@ function poolForm(p?: Pool): PoolForm {
     public_address: sp?.public_address ?? "",
     min_vcpu: s(sp?.min_vcpu),
     max_vcpu: s(sp?.max_vcpu),
-    min_memory_mb: s(sp?.min_memory_mb),
-    max_memory_mb: s(sp?.max_memory_mb),
+    min_memory_gb: mbToGB(sp?.min_memory_mb),
+    max_memory_gb: mbToGB(sp?.max_memory_mb),
     min_storage_gb: s(sp?.min_storage_gb),
     max_storage_gb: s(sp?.max_storage_gb),
     reserve_vcpu: s(sp?.reserve_vcpu),
-    reserve_memory_mb: s(sp?.reserve_memory_mb),
+    reserve_memory_gb: mbToGB(sp?.reserve_memory_mb),
     reserve_storage_gb: s(sp?.reserve_storage_gb),
     placement: sp?.placement ?? "balanced",
     preferred_nodes: sp?.preferred_nodes ?? [],
@@ -74,37 +111,70 @@ function poolBody(f: PoolForm): Partial<PoolSpec> & { name: string } {
   return {
     name: f.name.trim(),
     description: f.description,
-    nodes: f.nodes.map((n) => ({ node_id: n.node_id, vcpu: num(n.vcpu), memory_mb: num(n.memory_mb), storage_gb: num(n.storage_gb), status: n.status })),
-    template_ids: f.template_ids,
+    nodes: f.nodes
+      .filter((n) => n.use)
+      .map((n) => {
+        const storage = Object.entries(n.storage)
+          .map(([source, gb]) => ({ source, storage_gb: num(gb) }))
+          .filter((st) => st.storage_gb > 0);
+        return {
+          node_id: n.node_id,
+          vcpu: cpuValue(n.vcpu),
+          memory_mb: gbToMB(n.memory_gb),
+          storage_gb: storage.reduce((sum, st) => sum + st.storage_gb, 0),
+          storage,
+          status: n.status,
+        };
+      }),
     max_servers: num(f.max_servers),
     backups_per_server: num(f.backups_per_server),
     tcp_ports: { from: num(f.tcp_from), to: num(f.tcp_to) },
     udp_ports: { from: num(f.udp_from), to: num(f.udp_to) },
     public_address: f.public_address.trim(),
-    min_vcpu: num(f.min_vcpu),
-    max_vcpu: num(f.max_vcpu),
-    min_memory_mb: num(f.min_memory_mb),
-    max_memory_mb: num(f.max_memory_mb),
+    min_vcpu: cpuValue(f.min_vcpu),
+    max_vcpu: cpuValue(f.max_vcpu),
+    min_memory_mb: gbToMB(f.min_memory_gb),
+    max_memory_mb: gbToMB(f.max_memory_gb),
     min_storage_gb: num(f.min_storage_gb),
     max_storage_gb: num(f.max_storage_gb),
-    reserve_vcpu: num(f.reserve_vcpu),
-    reserve_memory_mb: num(f.reserve_memory_mb),
+    reserve_vcpu: cpuValue(f.reserve_vcpu),
+    reserve_memory_mb: gbToMB(f.reserve_memory_gb),
     reserve_storage_gb: num(f.reserve_storage_gb),
     placement: f.placement,
-    preferred_nodes: f.placement === "preferred" ? f.preferred_nodes : [],
+    preferred_nodes: f.placement === "preferred" ? f.preferred_nodes.filter((id) => f.nodes.some((n) => n.use && n.node_id === id)) : [],
     maintenance: f.maintenance,
   };
 }
 
-function PoolEditor({ initial, nodes, templates, submitLabel, onSubmit, onCancel }: { initial: PoolForm; nodes: NodeUsage[]; templates: Template[]; submitLabel: string; onSubmit: (f: PoolForm) => Promise<void>; onCancel: () => void }) {
-  const [f, setF] = useState(initial);
+/** What this pool can still take on a node: what is unallocated plus what the pool holds there now. */
+function freeFor(nu: NodeUsage, current: PoolNode | undefined) {
+  const gb = (id: string) => {
+    const su = nu.storage.find((x) => x.source.id === id);
+    const mine = current ? (current.storage?.find((st) => (st.source || DEFAULT_STORAGE) === id)?.storage_gb ?? (id === DEFAULT_STORAGE && !current.storage?.length ? current.storage_gb : 0)) : 0;
+    return (su?.unallocated_gb ?? 0) + mine;
+  };
+  return {
+    vcpu: nu.unallocated.vcpu + (current?.vcpu ?? 0),
+    memory_mb: nu.unallocated.memory_mb + (current?.memory_mb ?? 0),
+    gb,
+  };
+}
+
+function PoolEditor({ initial, nodes, existing, submitLabel, onSubmit, onCancel }: { initial: PoolForm; nodes: NodeUsage[]; existing?: Pool; submitLabel: string; onSubmit: (f: PoolForm) => Promise<void>; onCancel: () => void }) {
+  // Every node is listed; nodes the pool does not use yet start unticked.
+  const [f, setF] = useState<PoolForm>(() => ({
+    ...initial,
+    nodes: [
+      ...initial.nodes,
+      ...nodes
+        .filter((n) => !initial.nodes.some((x) => x.node_id === n.node.id))
+        .map((n) => ({ node_id: n.node.id, use: false, vcpu: "", memory_gb: "", storage: {}, status: "active" as const })),
+    ],
+  }));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [q, setQ] = useState("");
   const set = (k: keyof PoolForm) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
-  const setNode = (i: number, k: string, v: string) => setF((x) => ({ ...x, nodes: x.nodes.map((n, j) => (j === i ? { ...n, [k]: v } : n)) }));
-  const unused = nodes.filter((n) => !f.nodes.some((p) => p.node_id === n.node.id));
-  const shown = templates.filter((t) => !q || `${t.name} ${t.id}`.toLowerCase().includes(q.toLowerCase()));
+  const setNode = (i: number, patch: Partial<NodeForm>) => setF((x) => ({ ...x, nodes: x.nodes.map((n, j) => (j === i ? { ...n, ...patch } : n)) }));
   return (
     <form
       className="form"
@@ -119,125 +189,140 @@ function PoolEditor({ initial, nodes, templates, submitLabel, onSubmit, onCancel
     >
       {error ? <ErrorNotice error={error} /> : null}
       <Field id="pool-name" label="Name" value={f.name} onChange={set("name")} required maxLength={80} />
-      <Field id="pool-desc" label="Description" value={f.description} onChange={set("description")} />
 
-      <h3>Nodes and allocations</h3>
+      <h3>Nodes</h3>
       <p className="field-hint">
-        Capacity is taken from each node's physical CPU threads, RAM (never swap) and game server disk, after the host reserve, every
-        other workload and every other pool. Nothing is counted twice and nothing is overcommitted.
+        Tick a node and enter how much of it the pool may use. vCPU can be a fraction (0.5 is half of one core). Free memory is what the node is not
+        using right now, after the host reserve and other pools.
       </p>
       {f.nodes.map((n, i) => {
         const nu = nodes.find((x) => x.node.id === n.node_id);
+        const capable = Boolean(nu?.node.game_capable);
+        const free = nu ? freeFor(nu, existing?.spec.nodes.find((x) => x.node_id === n.node_id)) : null;
+        const sources = nu?.node.storage ?? [];
         return (
-          <fieldset key={n.node_id} className="hosting-node-alloc">
+          <fieldset key={n.node_id} className={`hosting-node-alloc${n.use ? " is-on" : ""}`} disabled={!capable && !n.use}>
             <legend>
-              {nu?.node.name ?? n.node_id}
-              {nu && !nu.node.game_capable ? <span className="meta"> · does not take game servers: {nu.node.reason}</span> : null}
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={n.use}
+                  disabled={!capable && !n.use}
+                  onChange={(e) => setNode(i, { use: e.target.checked })}
+                  aria-label={`Use ${nu?.node.name ?? n.node_id}`}
+                />{" "}
+                {nu?.node.name ?? n.node_id}
+              </label>
             </legend>
-            {nu ? (
+            {!capable ? (
+              <p className="field-hint">Cannot run managed game servers: {nu?.node.reason ?? "the node is not reporting"}.</p>
+            ) : free ? (
               <p className="field-hint">
-                Physical {fmtRes(nu.node.physical)}; other workloads {fmtRes(nu.node.external)}; unallocated now {fmtRes(nu.unallocated)}.
+                Free for this pool: {fmtCPU(Math.max(free.vcpu, 0))} vCPU, {fmtMB(Math.max(free.memory_mb, 0))} RAM.
+                {nu && nu.node.workload_limits.memory_mb > 0
+                  ? ` Other workloads are using ${fmtMB(nu.node.external.memory_mb)} now (allowed up to ${fmtMB(nu.node.workload_limits.memory_mb)}).`
+                  : ""}
               </p>
             ) : null}
-            <div className="form-grid">
-              <Field id={`pn-cpu-${i}`} label="vCPU" type="number" min={0} value={n.vcpu} onChange={(e) => setNode(i, "vcpu", e.target.value)} />
-              <Field id={`pn-mem-${i}`} label="Memory" type="number" min={0} suffix="MB" value={n.memory_mb} onChange={(e) => setNode(i, "memory_mb", e.target.value)} />
-              <Field id={`pn-disk-${i}`} label="Storage" type="number" min={0} suffix="GB" value={n.storage_gb} onChange={(e) => setNode(i, "storage_gb", e.target.value)} />
-              <SelectField id={`pn-st-${i}`} label="Status" value={n.status} onChange={(e) => setNode(i, "status", e.target.value)}>
+            {n.use ? (
+              <>
+                <div className="form-grid">
+                  <Field id={`pn-cpu-${i}`} label="vCPU" type="number" min={0} step={0.1} value={n.vcpu} onChange={(e) => setNode(i, { vcpu: e.target.value })} />
+                  <Field id={`pn-mem-${i}`} label="Memory" type="number" min={0} step={0.5} suffix="GB" value={n.memory_gb} onChange={(e) => setNode(i, { memory_gb: e.target.value })} />
+                </div>
+                <div className="form-grid">
+                  {sources.map((st) => (
+                    <Field
+                      key={st.id}
+                      id={`pn-st-${i}-${st.id}`}
+                      label={`Storage: ${st.kind === "game_data" ? "local disk" : st.name}`}
+                      type="number"
+                      min={0}
+                      suffix="GB"
+                      disabled={!st.usable}
+                      value={n.storage[st.id] ?? ""}
+                      onChange={(e) => setNode(i, { storage: { ...n.storage, [st.id]: e.target.value } })}
+                      hint={st.usable ? `${free ? Math.max(free.gb(st.id), 0) : 0} GB free${st.kind === "zfs" ? " (ZFS pool)" : ""}` : st.reason}
+                    />
+                  ))}
+                </div>
+              </>
+            ) : null}
+          </fieldset>
+        );
+      })}
+
+      <details className="hosting-more">
+        <summary>More options</summary>
+        <Field id="pool-desc" label="Description" value={f.description} onChange={set("description")} />
+        <div className="form-grid">
+          <Field id="pool-maxs" label="Max servers" type="number" min={0} value={f.max_servers} onChange={set("max_servers")} hint="Empty is no limit." />
+          <Field id="pool-bk" label="Backups per server" type="number" min={0} max={100} value={f.backups_per_server} onChange={set("backups_per_server")} hint="Empty allows none." />
+        </div>
+        <h3>Per-server limits</h3>
+        <div className="form-grid">
+          <Field id="pool-mincpu" label="Min vCPU" type="number" min={0} step={0.1} value={f.min_vcpu} onChange={set("min_vcpu")} />
+          <Field id="pool-maxcpu" label="Max vCPU" type="number" min={0} step={0.1} value={f.max_vcpu} onChange={set("max_vcpu")} />
+          <Field id="pool-minmem" label="Min memory" type="number" min={0} step={0.5} suffix="GB" value={f.min_memory_gb} onChange={set("min_memory_gb")} />
+          <Field id="pool-maxmem" label="Max memory" type="number" min={0} step={0.5} suffix="GB" value={f.max_memory_gb} onChange={set("max_memory_gb")} />
+          <Field id="pool-mindisk" label="Min storage" type="number" min={0} suffix="GB" value={f.min_storage_gb} onChange={set("min_storage_gb")} />
+          <Field id="pool-maxdisk" label="Max storage" type="number" min={0} suffix="GB" value={f.max_storage_gb} onChange={set("max_storage_gb")} />
+        </div>
+        <h3>Pool reserve</h3>
+        <p className="field-hint">Held back from the pool so it is never sold completely full.</p>
+        <div className="form-grid">
+          <Field id="pool-rcpu" label="vCPU" type="number" min={0} step={0.1} value={f.reserve_vcpu} onChange={set("reserve_vcpu")} />
+          <Field id="pool-rmem" label="Memory" type="number" min={0} step={0.5} suffix="GB" value={f.reserve_memory_gb} onChange={set("reserve_memory_gb")} />
+          <Field id="pool-rdisk" label="Storage" type="number" min={0} suffix="GB" value={f.reserve_storage_gb} onChange={set("reserve_storage_gb")} />
+        </div>
+        <h3>Network</h3>
+        <Field id="pool-addr" label="Public address" value={f.public_address} onChange={set("public_address")} hint="Empty uses the address in Hosting settings." />
+        <div className="form-grid">
+          <Field id="pool-tcpf" label="TCP ports from" type="number" min={1024} max={65535} value={f.tcp_from} onChange={set("tcp_from")} />
+          <Field id="pool-tcpt" label="TCP ports to" type="number" min={1024} max={65535} value={f.tcp_to} onChange={set("tcp_to")} />
+          <Field id="pool-udpf" label="UDP ports from" type="number" min={1024} max={65535} value={f.udp_from} onChange={set("udp_from")} />
+          <Field id="pool-udpt" label="UDP ports to" type="number" min={1024} max={65535} value={f.udp_to} onChange={set("udp_to")} />
+        </div>
+        <p className="field-hint">Empty ranges use any free port. Ports are never reused while a server holds them and are kept across restarts.</p>
+        <h3>Placement</h3>
+        <SelectField id="pool-place" label="Strategy" value={f.placement} onChange={(e) => setF((x) => ({ ...x, placement: e.target.value as PoolSpec["placement"] }))}>
+          <option value="balanced">Balanced: the node with the most room</option>
+          <option value="pack">Pack: fill one node before the next</option>
+          <option value="preferred">Preferred: the chosen nodes first</option>
+        </SelectField>
+        {f.placement === "preferred"
+          ? f.nodes
+              .filter((n) => n.use)
+              .map((n) => (
+                <label key={n.node_id} className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={f.preferred_nodes.includes(n.node_id)}
+                    onChange={(e) => setF((x) => ({ ...x, preferred_nodes: e.target.checked ? [...x.preferred_nodes, n.node_id] : x.preferred_nodes.filter((p) => p !== n.node_id) }))}
+                  />{" "}
+                  {nodes.find((x) => x.node.id === n.node_id)?.node.name ?? n.node_id}
+                </label>
+              ))
+          : null}
+        <p className="field-hint">A server's disk goes on the first storage in the order above with room, unless the provider asks for one.</p>
+        {f.nodes
+          .filter((n) => n.use)
+          .map((n) => {
+            const i = f.nodes.indexOf(n);
+            return (
+              <SelectField key={n.node_id} id={`pn-status-${i}`} label={`Status of ${nodes.find((x) => x.node.id === n.node_id)?.node.name ?? n.node_id}`} value={n.status} onChange={(e) => setNode(i, { status: e.target.value as PoolNode["status"] })}>
                 <option value="active">Active</option>
                 <option value="draining">Draining: no new servers</option>
                 <option value="maintenance">Maintenance: no new servers</option>
               </SelectField>
-            </div>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setF((x) => ({ ...x, nodes: x.nodes.filter((_, j) => j !== i) }))}>
-              Remove node
-            </button>
-          </fieldset>
-        );
-      })}
-      {unused.length > 0 ? (
-        <SelectField
-          id="pool-add-node"
-          label="Add node"
-          value=""
-          onChange={(e) => {
-            const id = e.target.value;
-            if (id) setF((x) => ({ ...x, nodes: [...x.nodes, { node_id: id, vcpu: "", memory_mb: "", storage_gb: "", status: "active" }] }));
-          }}
-        >
-          <option value="">Choose a node</option>
-          {unused.map((n) => (
-            <option key={n.node.id} value={n.node.id}>
-              {n.node.name} (unallocated {fmtRes(n.unallocated)})
-            </option>
-          ))}
-        </SelectField>
-      ) : null}
+            );
+          })}
+        <label className="check-row">
+          <input type="checkbox" checked={f.maintenance} onChange={(e) => setF((x) => ({ ...x, maintenance: e.target.checked }))} /> Maintenance: take no new servers (existing
+          servers keep running)
+        </label>
+      </details>
 
-      <h3>Reserve and limits</h3>
-      <div className="form-grid">
-        <Field id="pool-rcpu" label="Pool reserve vCPU" type="number" min={0} value={f.reserve_vcpu} onChange={set("reserve_vcpu")} />
-        <Field id="pool-rmem" label="Pool reserve memory" type="number" min={0} suffix="MB" value={f.reserve_memory_mb} onChange={set("reserve_memory_mb")} />
-        <Field id="pool-rdisk" label="Pool reserve storage" type="number" min={0} suffix="GB" value={f.reserve_storage_gb} onChange={set("reserve_storage_gb")} />
-        <Field id="pool-maxs" label="Max servers" type="number" min={0} value={f.max_servers} onChange={set("max_servers")} hint="Empty is no limit." />
-        <Field id="pool-bk" label="Backups per server" type="number" min={0} max={100} value={f.backups_per_server} onChange={set("backups_per_server")} hint="Empty allows none." />
-      </div>
-      <div className="form-grid">
-        <Field id="pool-mincpu" label="Per-server min vCPU" type="number" min={0} value={f.min_vcpu} onChange={set("min_vcpu")} />
-        <Field id="pool-maxcpu" label="Per-server max vCPU" type="number" min={0} value={f.max_vcpu} onChange={set("max_vcpu")} />
-        <Field id="pool-minmem" label="Per-server min memory" type="number" min={0} suffix="MB" value={f.min_memory_mb} onChange={set("min_memory_mb")} />
-        <Field id="pool-maxmem" label="Per-server max memory" type="number" min={0} suffix="MB" value={f.max_memory_mb} onChange={set("max_memory_mb")} />
-        <Field id="pool-mindisk" label="Per-server min storage" type="number" min={0} suffix="GB" value={f.min_storage_gb} onChange={set("min_storage_gb")} />
-        <Field id="pool-maxdisk" label="Per-server max storage" type="number" min={0} suffix="GB" value={f.max_storage_gb} onChange={set("max_storage_gb")} />
-      </div>
-
-      <h3>Network</h3>
-      <Field id="pool-addr" label="Public address" value={f.public_address} onChange={set("public_address")} hint="Empty uses the address in Hosting settings." />
-      <div className="form-grid">
-        <Field id="pool-tcpf" label="TCP ports from" type="number" min={1024} max={65535} value={f.tcp_from} onChange={set("tcp_from")} />
-        <Field id="pool-tcpt" label="TCP ports to" type="number" min={1024} max={65535} value={f.tcp_to} onChange={set("tcp_to")} />
-        <Field id="pool-udpf" label="UDP ports from" type="number" min={1024} max={65535} value={f.udp_from} onChange={set("udp_from")} />
-        <Field id="pool-udpt" label="UDP ports to" type="number" min={1024} max={65535} value={f.udp_to} onChange={set("udp_to")} />
-      </div>
-      <p className="field-hint">Ports are allocated automatically from these ranges, never reused while a server holds them, and kept across restarts.</p>
-
-      <h3>Placement</h3>
-      <SelectField id="pool-place" label="Strategy" value={f.placement} onChange={(e) => setF((x) => ({ ...x, placement: e.target.value as PoolSpec["placement"] }))}>
-        <option value="balanced">Balanced: the node with the most room</option>
-        <option value="pack">Pack: fill one node before the next</option>
-        <option value="preferred">Preferred: the chosen nodes first</option>
-      </SelectField>
-      {f.placement === "preferred"
-        ? f.nodes.map((n) => (
-            <label key={n.node_id} className="check-row">
-              <input
-                type="checkbox"
-                checked={f.preferred_nodes.includes(n.node_id)}
-                onChange={(e) => setF((x) => ({ ...x, preferred_nodes: e.target.checked ? [...x.preferred_nodes, n.node_id] : x.preferred_nodes.filter((p) => p !== n.node_id) }))}
-              />{" "}
-              {nodes.find((x) => x.node.id === n.node_id)?.node.name ?? n.node_id}
-            </label>
-          ))
-        : null}
-      <label className="check-row">
-        <input type="checkbox" checked={f.maintenance} onChange={(e) => setF((x) => ({ ...x, maintenance: e.target.checked }))} /> Maintenance: take no new servers
-        (existing servers keep running)
-      </label>
-
-      <h3>Templates</h3>
-      <Field id="pool-tq" label="Filter templates" value={q} onChange={(e) => setQ(e.target.value)} />
-      <div className="hosting-scope-grid hosting-template-pick">
-        {shown.map((t) => (
-          <label key={t.id} className="check-row">
-            <input
-              type="checkbox"
-              checked={f.template_ids.includes(t.id)}
-              onChange={(e) => setF((x) => ({ ...x, template_ids: e.target.checked ? [...x.template_ids, t.id] : x.template_ids.filter((v) => v !== t.id) }))}
-            />{" "}
-            {t.name}
-          </label>
-        ))}
-      </div>
       <div className="btn-row">
         <button type="button" className="btn btn-ghost" onClick={onCancel}>
           Cancel
@@ -252,11 +337,11 @@ function PoolEditor({ initial, nodes, templates, submitLabel, onSubmit, onCancel
 
 export function HostingPoolsPage() {
   const { manage } = useHostingGrants();
-  const { data, error, reload } = useLoad(() => Promise.all([hostingApi.pools(), hostingApi.nodes(), hostingApi.templates()]), [], 20000);
+  const { data, error, reload } = useLoad(() => Promise.all([hostingApi.pools(), hostingApi.nodes()]), [], 20000);
   const [open, setOpen] = useState(false);
   if (error) return <ErrorNotice error={error} />;
   if (!data) return <LoadingState />;
-  const [pools, nodes, templates] = data;
+  const [pools, nodes] = data;
   return (
     <section className="page page-wide" aria-labelledby="hosting-pools-heading">
       <PageHeader
@@ -283,7 +368,7 @@ export function HostingPoolsPage() {
                 {p.spec.maintenance ? <span className="meta"> · maintenance</span> : null}
               </h3>
               <p className="meta">
-                {p.usage.servers} server(s){p.spec.max_servers ? ` of ${p.spec.max_servers}` : ""} · {p.spec.template_ids.length} template(s) · {p.spec.placement}
+                {p.usage.servers} server(s){p.spec.max_servers ? ` of ${p.spec.max_servers}` : ""} · {p.spec.placement}
               </p>
               <ResMeters used={p.usage.committed} total={p.usage.allocatable} pending={p.usage.pending} />
               <p className="field-hint">Remaining {fmtRes(p.usage.remaining)}</p>
@@ -295,7 +380,6 @@ export function HostingPoolsPage() {
         <PoolEditor
           initial={poolForm()}
           nodes={nodes.items}
-          templates={templates.items}
           submitLabel="Create pool"
           onCancel={() => setOpen(false)}
           onSubmit={async (f) => {
@@ -312,10 +396,10 @@ export function HostingPoolsPage() {
 
 export function HostingPoolPage({ id }: { id: string }) {
   const { manage } = useHostingGrants();
-  const { data, error, setError, reload } = useLoad(() => Promise.all([hostingApi.pool(id), hostingApi.nodes(), hostingApi.templates(), hostingApi.servers({ pool_id: id })]), [id], 20000);
+  const { data, error, setError, reload } = useLoad(() => Promise.all([hostingApi.pool(id), hostingApi.nodes(), hostingApi.servers({ pool_id: id })]), [id], 20000);
   const [edit, setEdit] = useState(false);
   if (!data) return error ? <ErrorNotice error={error} /> : <LoadingState />;
-  const [pool, nodes, templates, servers] = data;
+  const [pool, nodes, servers] = data;
   const u = pool.usage;
   return (
     <section className="page page-wide" aria-labelledby="hosting-pool-heading">
@@ -384,6 +468,7 @@ export function HostingPoolPage({ id }: { id: string }) {
                 <th>Status</th>
                 <th>Allocated</th>
                 <th>Committed</th>
+                <th>Storage</th>
                 <th>Servers</th>
                 <th>Takes servers</th>
               </tr>
@@ -396,6 +481,13 @@ export function HostingPoolPage({ id }: { id: string }) {
                   <td>{fmtRes(n.allocated)}</td>
                   <td>
                     <Meter label="Memory" used={n.committed.memory_mb} total={n.allocated.memory_mb} unit="mb" />
+                  </td>
+                  <td>
+                    {(n.storage ?? []).map((st) => (
+                      <div key={st.source}>
+                        {st.kind === "game_data" ? "Local disk" : st.name}: {st.committed_gb} of {st.allocated_gb} GB
+                      </div>
+                    ))}
                   </td>
                   <td>{n.servers}</td>
                   <td>{n.eligible && n.status === "active" ? "Yes" : <span className="meta">No{n.reason ? `: ${n.reason}` : n.status !== "active" ? `: ${n.status}` : ""}</span>}</td>
@@ -411,18 +503,16 @@ export function HostingPoolPage({ id }: { id: string }) {
       </Section>
       <Section title="Settings">
         <dl className="definition-list">
-          <dt>Templates</dt>
-          <dd>{pool.spec.template_ids.map((t) => templates.items.find((x) => x.id === t)?.name ?? t).join(", ") || "None"}</dd>
           <dt>Ports</dt>
           <dd>
-            TCP {pool.spec.tcp_ports.from ? `${pool.spec.tcp_ports.from}-${pool.spec.tcp_ports.to}` : "template defaults"}, UDP{" "}
-            {pool.spec.udp_ports.from ? `${pool.spec.udp_ports.from}-${pool.spec.udp_ports.to}` : "template defaults"}
+            TCP {pool.spec.tcp_ports.from ? `${pool.spec.tcp_ports.from}-${pool.spec.tcp_ports.to}` : "any free port"}, UDP{" "}
+            {pool.spec.udp_ports.from ? `${pool.spec.udp_ports.from}-${pool.spec.udp_ports.to}` : "any free port"}
           </dd>
           <dt>Public address</dt>
           <dd>{pool.spec.public_address || "From Hosting settings"}</dd>
           <dt>Per server</dt>
           <dd>
-            {pool.spec.min_vcpu || 1}-{pool.spec.max_vcpu || "any"} vCPU, {fmtMB(pool.spec.min_memory_mb || 128)}-{pool.spec.max_memory_mb ? fmtMB(pool.spec.max_memory_mb) : "any"},{" "}
+            {fmtCPU(pool.spec.min_vcpu || 0.1)}-{pool.spec.max_vcpu ? fmtCPU(pool.spec.max_vcpu) : "any"} vCPU, {fmtMB(pool.spec.min_memory_mb || 128)}-{pool.spec.max_memory_mb ? fmtMB(pool.spec.max_memory_mb) : "any"},{" "}
             {pool.spec.min_storage_gb || 1}-{pool.spec.max_storage_gb || "any"} GB
           </dd>
           <dt>Backups</dt>
@@ -438,7 +528,7 @@ export function HostingPoolPage({ id }: { id: string }) {
         <PoolEditor
           initial={poolForm(pool)}
           nodes={nodes.items}
-          templates={templates.items}
+          existing={pool}
           submitLabel="Save"
           onCancel={() => setEdit(false)}
           onSubmit={async (f) => {
@@ -704,8 +794,8 @@ export function HostingServerPage({ id }: { id: string }) {
 }
 
 function ResizeForm({ server, onCancel, onDone }: { server: ManagedServer; onCancel: () => void; onDone: (msg: string) => void }) {
-  const [cpu, setCpu] = useState(String(server.resources.vcpu));
-  const [mem, setMem] = useState(String(server.resources.memory_mb));
+  const [cpu, setCpu] = useState(fmtCPU(server.resources.vcpu));
+  const [mem, setMem] = useState(mbToGB(server.resources.memory_mb));
   const [disk, setDisk] = useState(String(server.resources.storage_gb));
   const [error, setError] = useState<string | null>(null);
   return (
@@ -714,7 +804,7 @@ function ResizeForm({ server, onCancel, onDone }: { server: ManagedServer; onCan
       onSubmit={(e) => {
         e.preventDefault();
         void hostingApi
-          .resizeServer(server.id, { vcpu: num(cpu), memory_mb: num(mem), storage_gb: num(disk) })
+          .resizeServer(server.id, { vcpu: cpuValue(cpu), memory_mb: gbToMB(mem), storage_gb: num(disk) })
           .then((out) => onDone(`Resize queued (task ${out.task.id}).`))
           .catch((err) => setError(errText(err, "The resize was refused")));
       }}
@@ -725,8 +815,8 @@ function ResizeForm({ server, onCancel, onDone }: { server: ManagedServer; onCan
         a disk only shrinks while the server is stopped. If something needs a restart the task says so; nothing restarts on its own.
       </p>
       <div className="form-grid">
-        <Field id="rz-cpu" label="vCPU" type="number" min={1} value={cpu} onChange={(e) => setCpu(e.target.value)} />
-        <Field id="rz-mem" label="Memory" type="number" min={128} suffix="MB" value={mem} onChange={(e) => setMem(e.target.value)} />
+        <Field id="rz-cpu" label="vCPU" type="number" min={0.1} step={0.1} value={cpu} onChange={(e) => setCpu(e.target.value)} />
+        <Field id="rz-mem" label="Memory" type="number" min={0.125} step={0.5} suffix="GB" value={mem} onChange={(e) => setMem(e.target.value)} />
         <Field id="rz-disk" label="Storage" type="number" min={1} suffix="GB" value={disk} onChange={(e) => setDisk(e.target.value)} />
       </div>
       <div className="btn-row">

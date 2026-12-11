@@ -7,7 +7,7 @@ import { PageHeader } from "../components/PageHeader";
 import { SelectField } from "../components/form/SelectField";
 import { confirmAction } from "../confirm";
 import { SummaryCard } from "../ui/SummaryCard";
-import { errText, fmtRes, hostingApi, type Settings, type Task } from "./api";
+import { cpuValue, errText, fmtCPU, fmtMB, fmtRes, gbToMB, hostingApi, mbToGB, type Settings, type Task } from "./api";
 import { EventList, ResMeters, Section, TaskStatus, num, taskWaiting, useHostingGrants, useLoad } from "./common";
 
 export function HostingOverviewPage() {
@@ -102,7 +102,7 @@ export function HostingOverviewPage() {
                 <th>Node</th>
                 <th>Physical</th>
                 <th>Host reserve</th>
-                <th>Other workloads</th>
+                <th>In use elsewhere</th>
                 <th>Allocated to pools</th>
                 <th>Committed</th>
                 <th>Unallocated</th>
@@ -115,7 +115,9 @@ export function HostingOverviewPage() {
                   <td>{n.node.name}</td>
                   <td>{n.node.known ? fmtRes(n.node.physical) : "Not reported"}</td>
                   <td>{fmtRes(n.host_reserve)}</td>
-                  <td>{fmtRes(n.node.external)}</td>
+                  <td>
+                    {n.node.memory_measured ? `${fmtMB(n.node.external.memory_mb)} RAM` : "RAM not measured"} · {n.node.external.storage_gb} GB disk
+                  </td>
                   <td>{fmtRes(n.pools_allocated)}</td>
                   <td>{fmtRes(n.committed)}</td>
                   <td>{fmtRes(n.unallocated)}</td>
@@ -125,7 +127,10 @@ export function HostingOverviewPage() {
             </tbody>
           </table>
         </div>
-        <p className="field-hint">Memory never counts swap. Allocations are counted in full, whether or not a server uses them.</p>
+        <p className="field-hint">
+          Memory never counts swap. Other workloads count by the RAM they use now; managed servers count in full, whether or not they use it.
+          CPU is shared by time, so other workloads hold none of it.
+        </p>
       </Section>
 
       {(data.tasks?.failed_24h ?? []).length > 0 ? (
@@ -280,13 +285,10 @@ export function HostingTasksPage() {
 }
 
 export function HostingTemplatesPage() {
-  const { data, error } = useLoad(() => Promise.all([hostingApi.templates(), hostingApi.pools(), hostingApi.integrations()]), []);
+  const { data: templates, error } = useLoad(() => hostingApi.templates(), []);
   const [q, setQ] = useState("");
   if (error) return <ErrorNotice error={error} />;
-  if (!data) return <LoadingState />;
-  const [templates, pools, integs] = data;
-  const poolName = (id: string) => pools.items.find((p) => p.id === id)?.name ?? id;
-  const integName = (id: string) => integs.items.find((i) => i.id === id)?.name ?? id;
+  if (!templates) return <LoadingState />;
   const shown = templates.items.filter((t) => !q || `${t.name} ${t.game ?? ""} ${t.id}`.toLowerCase().includes(q.toLowerCase()));
   return (
     <section className="page page-wide" aria-labelledby="hosting-templates-heading">
@@ -294,7 +296,7 @@ export function HostingTemplatesPage() {
         id="hosting-templates-heading"
         title="Game Templates"
         icon="game"
-        kicker="A template is offered to an integration when its pool lists it, and the integration either allows it or allows every template of the pool."
+        kicker="Every game template is available to every integration. The hosting platform chooses which games it sells."
       />
       <div className="toolbar">
         <Field id="tmpl-q" label="Search" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -306,8 +308,6 @@ export function HostingTemplatesPage() {
               <th>Template</th>
               <th>Defaults</th>
               <th>Settings integrations may change</th>
-              <th>In pools</th>
-              <th>Offered to</th>
             </tr>
           </thead>
           <tbody>
@@ -319,8 +319,6 @@ export function HostingTemplatesPage() {
                 </td>
                 <td>{fmtRes(t.defaults)}</td>
                 <td className="hosting-detail">{t.configuration.map((c) => c.key).join(", ") || "None"}</td>
-                <td>{t.pool_ids.map(poolName).join(", ") || <span className="meta">None</span>}</td>
-                <td>{t.integration_ids.map(integName).join(", ") || <span className="meta">None</span>}</td>
               </tr>
             ))}
           </tbody>
@@ -375,8 +373,8 @@ export function HostingSettingsPage() {
   useEffect(() => {
     if (data) {
       setForm({
-        host_reserve_vcpu: String(data.host_reserve_vcpu),
-        host_reserve_memory_mb: String(data.host_reserve_memory_mb),
+        host_reserve_vcpu: fmtCPU(data.host_reserve_vcpu),
+        host_reserve_memory_gb: mbToGB(data.host_reserve_memory_mb),
         host_reserve_storage_gb: String(data.host_reserve_storage_gb),
         public_address: data.public_address,
         task_timeout_minutes: String(data.task_timeout_minutes),
@@ -391,8 +389,8 @@ export function HostingSettingsPage() {
       return;
     }
     const body: Partial<Settings> = {
-      host_reserve_vcpu: num(form.host_reserve_vcpu),
-      host_reserve_memory_mb: num(form.host_reserve_memory_mb),
+      host_reserve_vcpu: cpuValue(form.host_reserve_vcpu ?? ""),
+      host_reserve_memory_mb: gbToMB(form.host_reserve_memory_gb ?? ""),
       host_reserve_storage_gb: num(form.host_reserve_storage_gb),
       public_address: form.public_address ?? "",
       task_timeout_minutes: num(form.task_timeout_minutes) || 45,
@@ -427,8 +425,8 @@ export function HostingSettingsPage() {
             <h2>Host reserve</h2>
             <p className="field-hint">Kept free on every node for the host itself. It is never allocated to a pool.</p>
             <div className="form-grid">
-              <Field id="hr-cpu" label="vCPU" type="number" min={0} value={form.host_reserve_vcpu ?? ""} onChange={set("host_reserve_vcpu")} />
-              <Field id="hr-mem" label="Memory" type="number" min={0} suffix="MB" value={form.host_reserve_memory_mb ?? ""} onChange={set("host_reserve_memory_mb")} />
+              <Field id="hr-cpu" label="vCPU" type="number" min={0} step={0.1} value={form.host_reserve_vcpu ?? ""} onChange={set("host_reserve_vcpu")} />
+              <Field id="hr-mem" label="Memory" type="number" min={0} step={0.5} suffix="GB" value={form.host_reserve_memory_gb ?? ""} onChange={set("host_reserve_memory_gb")} />
               <Field id="hr-disk" label="Storage" type="number" min={0} suffix="GB" value={form.host_reserve_storage_gb ?? ""} onChange={set("host_reserve_storage_gb")} />
             </div>
             <Field

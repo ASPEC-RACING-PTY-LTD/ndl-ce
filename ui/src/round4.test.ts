@@ -56,7 +56,7 @@ describe("navigation model", () => {
     const inst = visibleSections(INSTANCE_SECTIONS, superadmin, () => true);
     const admin = visibleSections(ADMIN_SECTIONS, superadmin, () => true);
     const groups = modernNav(inst, admin);
-    expect(groups.map((g) => g.label)).toEqual(["Overview", "Compute", "Infrastructure", "Operations", "Intelligence"]);
+    expect(groups.map((g) => g.label)).toEqual(["Overview", "Compute", "Infrastructure", "Operations", "Hosting", "Intelligence"]);
     const labels = groups.flatMap((g) => g.items.map((i) => i.label));
     expect(labels).toEqual(expect.arrayContaining(["Dashboard", "Workloads", "VMs", "Terminal", "Files", "Storage", "Backups"]));
     expect(labels).not.toContain("Events");

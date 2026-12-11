@@ -68,6 +68,11 @@ export function modernNav(instance: Section[], admin: Section[], show: ModernNav
   if (ops) {
     groups.push({ label: "Operations", items: flatten(ops, "Operations") });
   }
+  // Hosting Provider Integration, when it is on and the person may see it.
+  const hosting = byId.get("hosting");
+  if (hosting) {
+    groups.push({ label: "Hosting", items: flatten(hosting, "Hosting") });
+  }
   const ai = byId.get("intelligence");
   if (ai) {
     groups.push({ label: "Intelligence", items: flatten(ai, "Intelligence") });
