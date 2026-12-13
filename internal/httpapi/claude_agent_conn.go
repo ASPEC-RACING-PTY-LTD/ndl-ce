@@ -138,12 +138,14 @@ func (s *Server) caConnView(ctx context.Context, c caConfig, running bool) []map
 	for _, cn := range c.Connections {
 		v := map[string]any{
 			"id": cn.ID, "name": cn.Name, "permission_mode": cn.PermissionMode, "containers": cn.Containers,
-			"state": cn.State, "error": cn.Error, "work_dir": claudeagent.ConnWorkDir(cn.ID), "hidden": claudeagent.HiddenRule,
+			"provider": firstNonEmptyStr(cn.Provider, claudeagent.ProviderClaude), "provider_label": claudeagent.ProviderLabel(cn.Provider),
+			"context_files": claudeagent.ContextFiles(firstNonEmptyStr(cn.Provider, claudeagent.ProviderClaude)),
+			"state":         cn.State, "error": cn.Error, "work_dir": claudeagent.ConnWorkDir(cn.ID), "hidden": claudeagent.HiddenRule,
 		}
 		if running && rpcOK && cn.State == caStateReady {
 			var st claudeagent.Status
 			sctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-			if err := rpc.ClaudeAgent(sctx, "conn-status", claudeagent.Request{WorkloadID: c.WorkloadID, Conn: &claudeagent.Connection{ID: cn.ID}}, &st); err != nil {
+			if err := rpc.ClaudeAgent(sctx, "conn-status", claudeagent.Request{WorkloadID: c.WorkloadID, Conn: &claudeagent.Connection{ID: cn.ID, Provider: cn.Provider}}, &st); err != nil {
 				v["status_error"] = err.Error()
 			} else {
 				v["status"] = st
@@ -156,7 +158,9 @@ func (s *Server) caConnView(ctx context.Context, c caConfig, running bool) []map
 }
 
 type caConnBody struct {
-	Name           string                       `json:"name"`
+	Name string `json:"name"`
+	// Provider is chosen when the connection is added and cannot change.
+	Provider       string                       `json:"provider"`
 	PermissionMode string                       `json:"permission_mode"`
 	Containers     []claudeagent.ContainerGrant `json:"containers"`
 }
@@ -264,7 +268,7 @@ func (s *Server) createClaudeConn(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		conn, err := claudeagent.NormalizeConnection(claudeagent.Connection{
-			ID: id, Name: strings.TrimSpace(req.Name), PermissionMode: req.PermissionMode, UID: uid, Containers: grants,
+			ID: id, Name: strings.TrimSpace(req.Name), Provider: req.Provider, PermissionMode: req.PermissionMode, UID: uid, Containers: grants,
 		})
 		if err != nil {
 			return errBadRequest(err.Error())
@@ -281,9 +285,9 @@ func (s *Server) createClaudeConn(w http.ResponseWriter, r *http.Request) {
 	s.caConnStart(clusterID, cn.ID, func(ctx context.Context) error {
 		rpc, ok := s.caRPC()
 		if !ok {
-			return errors.New("this node's agent cannot run the Claude Agent; update No-dal")
+			return errors.New("this node's agent cannot run the AI agent; update No-dal")
 		}
-		s.caLog(ctx, clusterID, "connection %s: installing Claude Code for its own user", cn.ID)
+		s.caLog(ctx, clusterID, "connection %s: installing %s for its own user", cn.ID, claudeagent.ProviderLabel(cn.Provider))
 		if err := rpc.ClaudeAgent(ctx, "conn-setup", claudeagent.Request{WorkloadID: base.WorkloadID, Conn: &cn.Connection}, nil); err != nil {
 			return err
 		}
@@ -324,6 +328,9 @@ func (s *Server) putClaudeConn(w http.ResponseWriter, r *http.Request) {
 			return errConflict("the connection is " + cn.State + "; wait for it to finish")
 		}
 		next := cn.Connection
+		if req.Provider != "" && req.Provider != firstNonEmptyStr(cn.Provider, claudeagent.ProviderClaude) {
+			return errBadRequest("a connection's assistant cannot change; add a new connection for another one")
+		}
 		next.Name, next.PermissionMode, next.Containers = strings.TrimSpace(req.Name), req.PermissionMode, grants
 		clean, err := claudeagent.NormalizeConnection(next)
 		if err != nil {
@@ -362,7 +369,7 @@ func (s *Server) caApplyConn(ctx context.Context, clusterID, by, id string) erro
 	}
 	rpc, ok := s.caRPC()
 	if !ok {
-		return errors.New("this node's agent cannot run the Claude Agent; update No-dal")
+		return errors.New("this node's agent cannot run the AI agent; update No-dal")
 	}
 	var sources []claudeagent.CTSource
 	for _, g := range cn.Containers {
@@ -481,15 +488,17 @@ func (s *Server) claudeConnLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid request")
 		return
 	}
-	areq := claudeagent.Request{WorkloadID: c.WorkloadID, Conn: &claudeagent.Connection{ID: cn.ID}}
+	areq := claudeagent.Request{WorkloadID: c.WorkloadID, Conn: &claudeagent.Connection{ID: cn.ID, Provider: cn.Provider}}
 	var st claudeagent.Status
 	var err error
 	switch req.Action {
 	case "start":
 		err = rpc.ClaudeAgent(r.Context(), "conn-login-start", areq, &st)
 	case "code":
-		if verr := claudeagent.ValidCode(strings.TrimSpace(req.Code)); verr != nil {
-			writeErr(w, http.StatusBadRequest, verr.Error())
+		// Codex is approved on its own device page: nothing comes back.
+		// The agent checks the other providers' codes.
+		if cn.Provider != claudeagent.ProviderCodex && strings.TrimSpace(req.Code) == "" {
+			writeErr(w, http.StatusBadRequest, "paste the code from the sign-in page")
 			return
 		}
 		areq.Code = req.Code
@@ -521,7 +530,7 @@ func (s *Server) restartClaudeConn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var st claudeagent.Status
-	if err := rpc.ClaudeAgent(r.Context(), "conn-restart", claudeagent.Request{WorkloadID: c.WorkloadID, Conn: &claudeagent.Connection{ID: cn.ID}}, &st); err != nil {
+	if err := rpc.ClaudeAgent(r.Context(), "conn-restart", claudeagent.Request{WorkloadID: c.WorkloadID, Conn: &claudeagent.Connection{ID: cn.ID, Provider: cn.Provider}}, &st); err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
@@ -713,7 +722,7 @@ func (s *Server) caAgentExec(w http.ResponseWriter, r *http.Request) {
 	}
 	rpc, okRPC := s.caRPC()
 	if !okRPC {
-		writeErr(w, http.StatusBadGateway, "this node's agent cannot run the Claude Agent; update No-dal")
+		writeErr(w, http.StatusBadGateway, "this node's agent cannot run the AI agent; update No-dal")
 		return
 	}
 	var res claudeagent.ExecResult
@@ -726,4 +735,32 @@ func (s *Server) caAgentExec(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, clusterID, caActor, "claude_agent.exec", "ok", fmt.Sprintf("%s/%s exit %d: %s", cn.ID, g.Slug, res.ExitCode, clipGame(req.Command, 120)))
 	writeJSON(w, http.StatusOK, res)
+}
+
+// claudeConnPair makes a short-lived code that pairs the ChatGPT app with
+// a Codex connection's remote control. Codex marks remote control
+// experimental and OpenAI does not support it on Linux hosts yet.
+func (s *Server) claudeConnPair(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.caRequire(w, r)
+	if !ok {
+		return
+	}
+	c, cn, rpc, ok := s.caConnReady(w, r, p.User.ClusterID)
+	if !ok {
+		return
+	}
+	if cn.Provider != claudeagent.ProviderCodex {
+		writeErr(w, http.StatusConflict, "only Codex connections are paired with a code; the others are reached from their own app or website")
+		return
+	}
+	var out claudeagent.PairInfo
+	if err := rpc.ClaudeAgent(r.Context(), "conn-pair", claudeagent.Request{WorkloadID: c.WorkloadID, Conn: &claudeagent.Connection{ID: cn.ID, Provider: cn.Provider}}, &out); err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	s.audit(r, p.User.ClusterID, p.User.ID, "claude_agent.connection_pair", "ok", cn.ID)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"code": out.Code, "link": out.Link,
+		"note": "Experimental: open the ChatGPT app, Codex, and add this computer with the code (or open the link on your phone). The code is short-lived.",
+	})
 }

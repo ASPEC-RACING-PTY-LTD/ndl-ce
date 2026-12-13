@@ -343,6 +343,9 @@ function matchPage(path: string) {
     return <CodeholdPage />;
   }
   if (path === "/claude-agent") {
+    return <Redirect to="/ai" />;
+  }
+  if (path === "/ai") {
     return <ClaudeAgentPage />;
   }
   if (path === "/databases") {

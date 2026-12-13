@@ -4940,6 +4940,19 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+  /claude-agent/connections/{id}/pair:
+    post:
+      operationId: pairCodexConnection
+      summary: Make a short-lived code that pairs the ChatGPT app with a Codex connection's remote control (experimental in Codex; not supported by OpenAI on Linux hosts). Requires feature.manage.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The pairing code
   /claude-agent/connections/{id}/remove:
     post:
       operationId: removeClaudeConnection

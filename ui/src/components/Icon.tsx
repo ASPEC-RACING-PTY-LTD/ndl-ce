@@ -415,6 +415,7 @@ export function navIcon(label: string): IconName {
       return "box";
     case "CodeHold":
       return "flow";
+    case "AI":
     case "Claude Agent":
       return "chat";
     case "Databases":

@@ -127,10 +127,10 @@ export const NAV_MODULES: NavModule[] = [
   },
   {
     id: "claude-agent",
-    href: "/claude-agent",
-    label: "Claude Agent",
+    href: "/ai",
+    label: "AI",
     group: "Infrastructure",
-    match: (p) => p === "/claude-agent",
+    match: (p) => p === "/ai" || p === "/claude-agent",
     capability: "claude_agent",
   },
   {
@@ -316,8 +316,8 @@ export const CAPABILITIES: Capability[] = [
   },
   {
     id: "ai",
-    title: "AI",
-    summary: "Ask and Plans. The AI package is opt-in and does not start models by itself.",
+    title: "Local Models",
+    summary: "Ask and Plans on locally run models. The package is opt-in and does not start models by itself.",
     featureId: "ai",
     modules: ["ask", "plans"],
   },
@@ -410,11 +410,11 @@ export const CAPABILITIES: Capability[] = [
   },
   {
     id: "claude_agent",
-    title: "Claude Agent",
+    title: "AI",
     summary:
       "One system container running Claude Code that you chat with from claude.ai or the Claude app. It only reaches the game server folders, logs, console and restarts you grant, under Infrastructure. Turning it off asks you to remove the container first.",
     featureId: "claude_agent",
-    href: "/claude-agent",
+    href: "/ai",
     modules: ["claude-agent"],
   },
   {

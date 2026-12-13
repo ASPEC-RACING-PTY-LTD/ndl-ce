@@ -4679,6 +4679,8 @@ export type ClaudeConnectionLoginPath = "/api/v1/claude-agent/connections/{id}/l
 
 export type RestartClaudeConnectionPath = "/api/v1/claude-agent/connections/{id}/restart";
 
+export type PairCodexConnectionPath = "/api/v1/claude-agent/connections/{id}/pair";
+
 export type RemoveClaudeConnectionPath = "/api/v1/claude-agent/connections/{id}/remove";
 
 export type ClaudeAgentAPIContainersPath = "/api/v1/claude-agent/api/containers";

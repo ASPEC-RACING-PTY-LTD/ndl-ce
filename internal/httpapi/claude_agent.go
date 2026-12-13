@@ -165,7 +165,7 @@ func (s *Server) caRequire(w http.ResponseWriter, r *http.Request) (*principal, 
 		return nil, false
 	}
 	if !s.caEnabled(r.Context(), p.User.ClusterID) {
-		writeErr(w, http.StatusConflict, "turn on Claude Agent in Add Features first")
+		writeErr(w, http.StatusConflict, "turn on AI in Add Features first")
 		return nil, false
 	}
 	return p, true
@@ -236,7 +236,7 @@ func (s *Server) setupClaudeAgent(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	clusterID := p.User.ClusterID
 	if _, ok := s.caRPC(); !ok {
-		writeErr(w, http.StatusBadGateway, "this node's agent cannot run the Claude Agent; update No-dal")
+		writeErr(w, http.StatusBadGateway, "this node's agent cannot run the AI agent; update No-dal")
 		return
 	}
 	s.claudeAgent.mu.Lock()
@@ -498,7 +498,7 @@ func (s *Server) caReady(w http.ResponseWriter, r *http.Request, clusterID strin
 	}
 	rpc, ok := s.caRPC()
 	if !ok {
-		writeErr(w, http.StatusBadGateway, "this node's agent cannot run the Claude Agent; update No-dal")
+		writeErr(w, http.StatusBadGateway, "this node's agent cannot run the AI agent; update No-dal")
 		return c, nil, false
 	}
 	if !s.caRunning(r.Context(), clusterID, c.WorkloadID) {
@@ -707,7 +707,7 @@ func (s *Server) caApplyGrants(ctx context.Context, clusterID, by string, grants
 	}
 	rpc, ok := s.caRPC()
 	if !ok {
-		return false, errUnavailable("this node's agent cannot run the Claude Agent; update No-dal")
+		return false, errUnavailable("this node's agent cannot run the AI agent; update No-dal")
 	}
 	key := func(serverID, path string) string { return serverID + "\x00" + path }
 	want := map[string]claudeagent.Folder{}

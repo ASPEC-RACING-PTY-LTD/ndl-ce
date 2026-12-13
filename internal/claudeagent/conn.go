@@ -17,7 +17,9 @@ import (
 
 // Connection is one extra connection.
 type Connection struct {
-	ID             string           `json:"id"`
+	ID string `json:"id"`
+	// Provider is the assistant: claude (default), codex or antigravity.
+	Provider       string           `json:"provider,omitempty"`
 	Name           string           `json:"name"`
 	PermissionMode string           `json:"permission_mode"`
 	UID            int              `json:"uid"`
@@ -177,6 +179,11 @@ func NormalizeConnection(c Connection) (Connection, error) {
 	if err := ValidName(c.Name); err != nil {
 		return c, err
 	}
+	p, err := NormalizeProvider(c.Provider)
+	if err != nil {
+		return c, err
+	}
+	c.Provider = p
 	if c.PermissionMode == "" {
 		c.PermissionMode = "default"
 	}
@@ -241,10 +248,10 @@ func HideMounts(c Connection) []HideMount {
 // ConnClaudeMD is the CLAUDE.md of a connection's working folder.
 func ConnClaudeMD(c Connection) string {
 	var b strings.Builder
-	b.WriteString("# No-dal Claude Agent: " + c.Name + "\n\n")
+	b.WriteString("# No-dal AI agent: " + c.Name + "\n\n")
 	b.WriteString("You run in a No-dal system container as your own user. Only what is listed below is shared with you.\n\n")
 	if len(c.Containers) == 0 {
-		b.WriteString("Nothing is shared yet. The operator grants access in No-dal under Claude Agent.\n")
+		b.WriteString("Nothing is shared yet. The operator grants access in No-dal under AI.\n")
 		return b.String()
 	}
 	for _, g := range c.Containers {

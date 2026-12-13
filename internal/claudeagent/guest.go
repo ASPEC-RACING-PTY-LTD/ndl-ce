@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -53,15 +52,50 @@ chown claude:claude "$f"
 chmod 600 "$f"
 cat > /usr/local/lib/ndl-claude/logged-in <<'EOF'
 #!/bin/sh
-claude auth status --json 2>/dev/null | grep -q '"loggedIn": *true'
+# NDL_PROVIDER picks the assistant (unset is Claude Code).
+case "${NDL_PROVIDER:-claude}" in
+  codex)
+    out=$(codex login status 2>&1) || true
+    case "$out" in *"Not logged in"*) exit 1 ;; *"Logged in"*) exit 0 ;; esac
+    exit 1 ;;
+  antigravity) AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy login --status >/dev/null 2>&1 ;;
+  *) claude auth status --json 2>/dev/null | grep -q '"loggedIn": *true' ;;
+esac
 EOF
 cat > /usr/local/lib/ndl-claude/run <<'EOF'
 #!/bin/sh
-# Remote Control asks once whether to enable it; there is no terminal to
-# answer on, so the answer comes on stdin.
-printf 'y\n' | exec claude remote-control --name "$NDL_RC_NAME" --permission-mode "$NDL_RC_MODE"
+case "${NDL_PROVIDER:-claude}" in
+  codex)
+    # [experimental] in the Codex CLI: the app-server with remote control,
+    # in the foreground so this unit supervises it.
+    exec codex remote-control --no-daemon ;;
+  antigravity)
+    # The Antigravity daemon runs as this user's own systemd service
+    # (lingering is on); this unit stays up while it does.
+    export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+    export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+    export AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1
+    agy remote-control start --name "$NDL_RC_NAME" || exit 1
+    while agy remote-control status 2>/dev/null | grep -q 'Daemon status: active'; do sleep 60; done
+    exit 1 ;;
+  *)
+    # Remote Control asks once whether to enable it; there is no terminal
+    # to answer on, so the answer comes on stdin.
+    printf 'y\n' | exec claude remote-control --name "$NDL_RC_NAME" --permission-mode "$NDL_RC_MODE" ;;
+esac
 EOF
-chmod 0755 /usr/local/lib/ndl-claude/logged-in /usr/local/lib/ndl-claude/run
+cat > /usr/local/lib/ndl-claude/stop <<'EOF'
+#!/bin/sh
+# Antigravity's daemon is its own service; stop it with this unit.
+case "${NDL_PROVIDER:-claude}" in
+  antigravity)
+    export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+    export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+    AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy remote-control stop >/dev/null 2>&1 || true ;;
+esac
+exit 0
+EOF
+chmod 0755 /usr/local/lib/ndl-claude/logged-in /usr/local/lib/ndl-claude/run /usr/local/lib/ndl-claude/stop
 cat > /etc/systemd/system/ndl-claude.service <<'EOF'
 [Unit]
 Description=No-dal Claude Agent (Claude Code Remote Control)
@@ -161,6 +195,7 @@ Environment=NDL_API_CONFIG=/etc/ndl-claude/conn/%i/api.json
 EnvironmentFile=/etc/ndl-claude/conn/%i/env
 ExecCondition=/usr/local/lib/ndl-claude/logged-in
 ExecStart=/usr/local/lib/ndl-claude/run
+ExecStopPost=-/usr/local/lib/ndl-claude/stop
 StandardOutput=null
 StandardError=journal
 Restart=on-failure
@@ -205,8 +240,6 @@ chmod "$3" "$1.ndl-tmp"
 chown "$4" "$1.ndl-tmp"
 mv "$1.ndl-tmp" "$1"`
 
-var loginURLRe = regexp.MustCompile(`https://\S+/oauth/authorize\?\S+`)
-
 func (g Guest) sleep(d time.Duration) {
 	if g.Sleep != nil {
 		g.Sleep(d)
@@ -215,21 +248,26 @@ func (g Guest) sleep(d time.Duration) {
 	time.Sleep(d)
 }
 
-// account is a Linux user Claude Code runs as: the main connection's
-// claude, or a connection's own user.
+// account is a Linux user an assistant runs as: the main connection's
+// claude (always Claude Code), or a connection's own user with the
+// provider it was set up with.
 type account struct {
-	user, home, session, service string
+	user, home, session, service, provider string
 }
 
 func mainAccount() account {
-	return account{user: GuestUser, home: GuestHome, session: LoginSession, service: Service}
+	return account{user: GuestUser, home: GuestHome, session: LoginSession, service: Service, provider: ProviderClaude}
 }
 
-func connAccount(id string) account {
-	return account{user: ConnUser(id), home: ConnHome(id), session: LoginSession + "-" + id, service: ConnService(id)}
+func connAccount(id, provider string) account {
+	p, err := NormalizeProvider(provider)
+	if err != nil {
+		p = ProviderClaude
+	}
+	return account{user: ConnUser(id), home: ConnHome(id), session: LoginSession + "-" + id, service: ConnService(id), provider: p}
 }
 
-func (a account) bin() string { return a.home + "/.local/bin/claude" }
+func (a account) bin() string { return a.home + "/.local/bin/" + binName(a.provider) }
 
 func (g Guest) as(ctx context.Context, a account, argv ...string) ([]byte, error) {
 	path := a.home + "/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -285,20 +323,16 @@ func (g Guest) Status(ctx context.Context) Status {
 }
 
 func (g Guest) status(ctx context.Context, a account) Status {
-	var st Status
+	st := Status{Provider: a.provider}
 	if _, err := g.Run(ctx, "test", "-x", a.bin()); err != nil {
-		st.Message = "Claude Code is not installed yet"
+		st.Message = ProviderLabel(a.provider) + " is not installed yet"
 		return st
 	}
 	st.Installed = true
 	if out, err := g.as(ctx, a, a.bin(), "--version"); err == nil {
-		if f := strings.Fields(string(out)); len(f) > 0 {
-			st.Version = f[0]
-		}
+		st.Version = versionRe.FindString(string(out))
 	}
-	if out, err := g.as(ctx, a, a.bin(), "auth", "status", "--json"); err == nil || len(out) > 0 {
-		parseAuth(out, &st)
-	}
+	g.authStatus(ctx, a, &st)
 	out, _ := g.Run(ctx, "systemctl", "is-active", a.service)
 	st.Service = strings.TrimSpace(string(out))
 	return st
@@ -340,14 +374,15 @@ func parseAuth(raw []byte, st *Status) {
 // LoginStart starts claude auth login in a tmux session and returns the
 // sign-in link it prints.
 func (g Guest) LoginStart(ctx context.Context) (string, error) {
-	return g.loginStart(ctx, mainAccount())
+	info, err := g.loginStart(ctx, mainAccount())
+	return info.URL, err
 }
 
-func (g Guest) loginStart(ctx context.Context, a account) (string, error) {
+func (g Guest) loginStart(ctx context.Context, a account) (LoginInfo, error) {
 	_, _ = g.as(ctx, a, "tmux", "kill-session", "-t", a.session)
-	if out, err := g.as(ctx, a, "env", "BROWSER=/bin/false", "tmux", "new-session", "-d", "-s", a.session, "-x", "1000", "-y", "50",
-		a.bin(), "auth", "login", "--claudeai"); err != nil {
-		return "", fmt.Errorf("starting the sign-in failed: %v: %s", err, tail(string(out), 300))
+	argv := append([]string{"env", "BROWSER=/bin/false", "tmux", "new-session", "-d", "-s", a.session, "-x", "1000", "-y", "50"}, a.loginArgv()...)
+	if out, err := g.as(ctx, a, argv...); err != nil {
+		return LoginInfo{}, fmt.Errorf("starting the sign-in failed: %v: %s", err, tail(string(out), 300))
 	}
 	for range 30 {
 		g.sleep(time.Second)
@@ -355,11 +390,11 @@ func (g Guest) loginStart(ctx context.Context, a account) (string, error) {
 		if err != nil {
 			continue
 		}
-		if u := loginURLRe.FindString(string(out)); u != "" {
-			return u, nil
+		if info, ok := a.parseLogin(string(out)); ok {
+			return info, nil
 		}
 	}
-	return "", errors.New("Claude Code did not print a sign-in link; check that the container can reach claude.ai")
+	return LoginInfo{}, fmt.Errorf("%s did not print a sign-in link; check that the container can reach the internet", ProviderLabel(a.provider))
 }
 
 // LoginCode types the code from the sign-in page into the waiting login
@@ -370,17 +405,26 @@ func (g Guest) LoginCode(ctx context.Context, code string) (Status, error) {
 
 func (g Guest) loginCode(ctx context.Context, a account, code string) (Status, error) {
 	code = strings.TrimSpace(code)
-	if err := ValidCode(code); err != nil {
+	if err := a.validCode(code); err != nil {
 		return Status{}, err
 	}
 	if _, err := g.as(ctx, a, "tmux", "has-session", "-t", a.session); err != nil {
+		// A Codex device sign-in ends by itself once approved.
+		if st := g.status(ctx, a); st.LoggedIn {
+			_ = g.restart(ctx, a)
+			st.Service = "activating"
+			return st, nil
+		}
 		return Status{}, errors.New("the sign-in expired; get a new sign-in link")
 	}
-	if _, err := g.as(ctx, a, "tmux", "send-keys", "-t", a.session, "-l", code); err != nil {
-		return Status{}, fmt.Errorf("typing the code failed: %v", err)
-	}
-	if _, err := g.as(ctx, a, "tmux", "send-keys", "-t", a.session, "Enter"); err != nil {
-		return Status{}, fmt.Errorf("typing the code failed: %v", err)
+	// Codex waits for approval on its device page; nothing is typed.
+	if a.provider != ProviderCodex {
+		if _, err := g.as(ctx, a, "tmux", "send-keys", "-t", a.session, "-l", code); err != nil {
+			return Status{}, fmt.Errorf("typing the code failed: %v", err)
+		}
+		if _, err := g.as(ctx, a, "tmux", "send-keys", "-t", a.session, "Enter"); err != nil {
+			return Status{}, fmt.Errorf("typing the code failed: %v", err)
+		}
 	}
 	var st Status
 	for range 30 {
@@ -400,7 +444,7 @@ func (g Guest) loginCode(ctx context.Context, a account, code string) (Status, e
 	_, _ = g.as(ctx, a, "tmux", "kill-session", "-t", a.session)
 	msg := "the sign-in did not finish; get a new sign-in link and try again"
 	if line := lastLine(string(out)); line != "" {
-		msg += " (Claude Code said: " + line + ")"
+		msg += " (" + ProviderLabel(a.provider) + " said: " + line + ")"
 	}
 	return st, errors.New(msg)
 }
@@ -412,7 +456,7 @@ func (g Guest) Logout(ctx context.Context) error {
 
 func (g Guest) logout(ctx context.Context, a account) error {
 	_, _ = g.Run(ctx, "systemctl", "stop", a.service)
-	if out, err := g.as(ctx, a, a.bin(), "auth", "logout"); err != nil {
+	if out, err := g.as(ctx, a, a.logoutArgv()...); err != nil {
 		return fmt.Errorf("signing out failed: %v: %s", err, tail(string(out), 300))
 	}
 	return nil

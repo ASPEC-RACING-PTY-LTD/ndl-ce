@@ -816,6 +816,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/claude-agent/connections/{id}/login", s.claudeConnLogin)
 	mux.HandleFunc("POST /api/v1/claude-agent/connections/{id}/restart", s.restartClaudeConn)
 	mux.HandleFunc("POST /api/v1/claude-agent/connections/{id}/remove", s.removeClaudeConn)
+	mux.HandleFunc("POST /api/v1/claude-agent/connections/{id}/pair", s.claudeConnPair)
 	mux.HandleFunc("GET /api/v1/claude-agent/api/containers", s.caAgentContainers)
 	mux.HandleFunc("POST /api/v1/claude-agent/api/containers/{container}/exec", s.caAgentExec)
 	mux.HandleFunc("POST /api/v1/workloads/leftovers/remove", s.removeCTLeftovers)

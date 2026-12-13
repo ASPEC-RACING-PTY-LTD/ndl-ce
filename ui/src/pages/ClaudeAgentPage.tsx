@@ -5,6 +5,8 @@ import {
   claudeConnectionLogin,
   restartClaudeConnection,
   removeClaudeConnection,
+  pairCodexConnection,
+  type AIProvider,
   type ClaudeAgentConnection,
   type ClaudeAgentConnectionBody,
   type ClaudeAgentContainerGrant,
@@ -50,7 +52,7 @@ export function ClaudeAgentPage() {
       setData(await getClaudeAgent());
       setError(null);
     } catch (err) {
-      setError(errText(err, "Claude Agent could not be loaded"));
+      setError(errText(err, "The AI agent could not be loaded"));
     }
   }, []);
 
@@ -102,7 +104,7 @@ export function ClaudeAgentPage() {
         {error ? (
           <ErrorNotice error={error} />
         ) : (
-          <LoadingState label="Reading Claude Agent" />
+          <LoadingState label="Reading the AI agent" />
         )}
       </section>
     );
@@ -115,7 +117,7 @@ export function ClaudeAgentPage() {
     <section className="page page-wide" aria-labelledby="ca-heading">
       <PageHeader
         id="ca-heading"
-        title="Claude Agent"
+        title="AI"
         kicker="Claude Code in its own system container. You chat with it on claude.ai or in the Claude app; it only reaches the game server folders and actions you grant here."
         actions={
           <>
@@ -135,7 +137,7 @@ export function ClaudeAgentPage() {
                 onClick={() => {
                   if (
                     confirmAction(
-                      "Remove the Claude Agent? Its container and Claude sign-in are deleted.",
+                      "Remove the AI agent? Its container and every sign-in in it are deleted.",
                     )
                   ) {
                     void run(
@@ -159,7 +161,7 @@ export function ClaudeAgentPage() {
         </p>
       ) : null}
       {!data.enabled ? (
-        <EmptyState title="Claude Agent is off">
+        <EmptyState title="AI is off">
           Turn it on in <Link href="/settings/features">Add Features</Link>,
           then come back here to set it up.
         </EmptyState>
@@ -287,7 +289,9 @@ export function ClaudeAgentPage() {
               {ready && !stopped ? (
                 <SignInPanel data={data} busy={busy} run={run} />
               ) : null}
-              {ready ? <SettingsPanel data={data} busy={busy} run={run} /> : null}
+              {ready ? (
+                <SettingsPanel data={data} busy={busy} run={run} />
+              ) : null}
             </div>
             <GrantsPanel data={data} busy={busy} run={run} />
             {ready && !stopped ? (
@@ -373,19 +377,23 @@ function ModeFields({
   modes,
   onName,
   onMode,
+  nameLabel = "Name on claude.ai",
+  showMode = true,
 }: {
   name: string;
   mode: string;
   modes: string[];
   onName: (v: string) => void;
   onMode: (v: string) => void;
+  nameLabel?: string;
+  showMode?: boolean;
 }) {
   const uid = useId();
   return (
     <>
       <div className="field">
         <label className="field-label" htmlFor={`${uid}-name`}>
-          Name on claude.ai
+          {nameLabel}
         </label>
         <input
           id={`${uid}-name`}
@@ -395,23 +403,25 @@ function ModeFields({
           onChange={(e) => onName(e.target.value)}
         />
       </div>
-      <div className="field">
-        <label className="field-label" htmlFor={`${uid}-mode`}>
-          Permissions in chats
-        </label>
-        <select
-          id={`${uid}-mode`}
-          className="field-input"
-          value={mode}
-          onChange={(e) => onMode(e.target.value)}
-        >
-          {modes.map((m) => (
-            <option key={m} value={m}>
-              {modeLabel[m] ?? m}
-            </option>
-          ))}
-        </select>
-      </div>
+      {showMode ? (
+        <div className="field">
+          <label className="field-label" htmlFor={`${uid}-mode`}>
+            Permissions in chats
+          </label>
+          <select
+            id={`${uid}-mode`}
+            className="field-input"
+            value={mode}
+            onChange={(e) => onMode(e.target.value)}
+          >
+            {modes.map((m) => (
+              <option key={m} value={m}>
+                {modeLabel[m] ?? m}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
     </>
   );
 }
@@ -970,6 +980,21 @@ function SettingsPanel({
 
 // ---- Connections ---------------------------------------------------------
 
+const providerLabel: Record<AIProvider, string> = {
+  claude: "Claude Code",
+  codex: "Codex (ChatGPT)",
+  antigravity: "Antigravity (Google)",
+};
+
+const providerHint: Record<AIProvider, string> = {
+  claude:
+    "Signs in with a Claude account. Chats start on claude.ai/code or in the Claude app.",
+  codex:
+    "Signs in with a ChatGPT account. Its remote control is marked experimental and OpenAI does not support it on Linux servers yet, so pairing the ChatGPT app may need redoing after app updates.",
+  antigravity:
+    "Signs in with a personal Google account (free, AI Pro or AI Ultra). Chats start on antigravity.google.com with the same account.",
+};
+
 function ConnectionsPanel({
   data,
   busy,
@@ -985,19 +1010,29 @@ function ConnectionsPanel({
     <article className="panel sys-card ca-card">
       <h2>Connections</h2>
       <p className="muted ca-text">
-        Extra Remote Control connections, each its own entry in claude.ai/code
-        with its own Linux user, Claude sign-in and access to system containers.
-        Folders are shared read-write; saving them restarts the agent's
-        container, which ends open chats.
+        Extra connections in the agent's container, each with its own Linux
+        user, assistant (Claude Code, Codex or Antigravity), sign-in and access
+        to system containers. Folders are shared read-write; saving them
+        restarts the agent's container, which ends open chats.
       </p>
       {conns.length ? (
         <ul className="ca-conns">
           {conns.map((c) => (
-            <ConnectionCard key={c.id} conn={c} data={data} busy={busy} run={run} />
+            <ConnectionCard
+              key={c.id}
+              conn={c}
+              data={data}
+              busy={busy}
+              run={run}
+            />
           ))}
         </ul>
       ) : null}
-      {conns[0]?.hidden ? <p className="muted ca-hidden">Hidden in every connection: {conns[0].hidden}.</p> : null}
+      {conns[0]?.hidden ? (
+        <p className="muted ca-hidden">
+          Hidden in every connection: {conns[0].hidden}.
+        </p>
+      ) : null}
       {adding ? (
         <ConnectionForm
           data={data}
@@ -1041,13 +1076,23 @@ function ConnectionCard({
 }) {
   const [editing, setEditing] = useState(false);
   const [link, setLink] = useState<string | null>(null);
+  const [userCode, setUserCode] = useState<string | null>(null);
   const [code, setCode] = useState("");
+  const [pair, setPair] = useState<{
+    code: string;
+    link?: string;
+    note: string;
+  } | null>(null);
   const st = conn.status;
   const ready = conn.state === "ready";
+  const provider: AIProvider = conn.provider ?? "claude";
+  const label = conn.provider_label ?? providerLabel[provider];
   return (
     <li className="ca-conn">
       <h3 className="ca-conn-head">
-        <span>{conn.name}</span>
+        <span>
+          {conn.name} <span className="muted">· {label}</span>
+        </span>
         <StatusBadge
           status={
             conn.state === "failed"
@@ -1075,16 +1120,62 @@ function ConnectionCard({
         {conn.containers.map((g, i) => (
           <span key={g.id}>
             {i > 0 ? " · " : ""}
-            <strong>{g.name || g.id}</strong>: {g.folders.length ? g.folders.join(", ") : "no folders"}
+            <strong>{g.name || g.id}</strong>:{" "}
+            {g.folders.length ? g.folders.join(", ") : "no folders"}
             {g.shell ? " + shell" : ""}
           </span>
         ))}
       </p>
-      {conn.hidden && conn.hidden !== data.connections?.[0]?.hidden ? <p className="muted ca-hidden">Hidden: {conn.hidden}.</p> : null}
+      {conn.hidden && conn.hidden !== data.connections?.[0]?.hidden ? (
+        <p className="muted ca-hidden">Hidden: {conn.hidden}.</p>
+      ) : null}
       {ready && st?.logged_in ? (
         <p className="muted ca-conn-meta">
-          Signed in as <strong>{st.account || "your Claude account"}</strong>. Pick <strong>{conn.name}</strong> on claude.ai/code.
+          {provider === "codex" ? (
+            <>
+              Signed in with ChatGPT. Remote control is experimental in Codex
+              and OpenAI does not support it on Linux servers yet: pair the
+              ChatGPT app with a code below, or use it from this container's
+              terminal.
+            </>
+          ) : provider === "antigravity" ? (
+            <>
+              Signed in with Google. Open{" "}
+              <strong>antigravity.google.com</strong> with the same account and
+              pick <strong>{conn.name}</strong>.
+            </>
+          ) : (
+            <>
+              Signed in as{" "}
+              <strong>{st.account || "your Claude account"}</strong>. Pick{" "}
+              <strong>{conn.name}</strong> on claude.ai/code.
+            </>
+          )}
         </p>
+      ) : null}
+      {pair ? (
+        <div className="banner banner-info ca-pair" role="status">
+          <p>
+            Pairing code: <strong className="cell-mono">{pair.code}</strong>
+            {pair.link ? (
+              <>
+                {" "}
+                ·{" "}
+                <a href={pair.link} target="_blank" rel="noopener noreferrer">
+                  open on your phone
+                </a>
+              </>
+            ) : null}
+          </p>
+          <p className="muted">{pair.note}</p>
+          <button
+            className="btn btn-ghost btn-sm"
+            type="button"
+            onClick={() => setPair(null)}
+          >
+            Done
+          </button>
+        </div>
       ) : null}
       {editing ? (
         <ConnectionForm
@@ -1113,41 +1204,65 @@ function ConnectionCard({
               async () => {
                 await claudeConnectionLogin(conn.id, {
                   action: "code",
-                  code: code.trim(),
+                  code: userCode ? "" : code.trim(),
                 });
                 setLink(null);
+                setUserCode(null);
                 setCode("");
               },
-              "Signed in. Remote Control is starting.",
+              "Signed in. Remote control is starting.",
             );
           }}
         >
-          <p>
-            Open{" "}
-            <a href={link} target="_blank" rel="noopener noreferrer">
-              the sign-in page
-            </a>
-            , approve with your Claude account, then paste the code it shows.
-          </p>
-          <input
-            aria-label="Code from the sign-in page"
-            className="field-input"
-            autoComplete="off"
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-          />
+          {userCode ? (
+            <p>
+              Open{" "}
+              <a href={link} target="_blank" rel="noopener noreferrer">
+                the sign-in page
+              </a>
+              , sign in with your ChatGPT account and enter the code{" "}
+              <strong className="cell-mono">{userCode}</strong>. Then finish
+              here.
+            </p>
+          ) : (
+            <>
+              <p>
+                Open{" "}
+                <a href={link} target="_blank" rel="noopener noreferrer">
+                  the sign-in page
+                </a>
+                , approve with your{" "}
+                {provider === "antigravity" ? "Google" : "Claude"} account, then
+                paste the code it shows
+                {provider === "antigravity"
+                  ? " (or the whole address of the page it lands on)"
+                  : ""}
+                .
+              </p>
+              <input
+                aria-label="Code from the sign-in page"
+                className="field-input"
+                autoComplete="off"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+              />
+            </>
+          )}
           <div className="btn-row">
             <button
               className="btn btn-primary"
               type="submit"
-              disabled={busy || code.trim().length < 8}
+              disabled={busy || (!userCode && code.trim().length < 8)}
             >
-              Finish sign-in
+              {userCode ? "I've entered the code" : "Finish sign-in"}
             </button>
             <button
               className="btn btn-ghost"
               type="button"
-              onClick={() => setLink(null)}
+              onClick={() => {
+                setLink(null);
+                setUserCode(null);
+              }}
             >
               Cancel
             </button>
@@ -1166,6 +1281,7 @@ function ConnectionCard({
                     action: "start",
                   });
                   setLink(res.login_url ?? null);
+                  setUserCode(res.login_user_code ?? null);
                 })
               }
             >
@@ -1188,6 +1304,20 @@ function ConnectionCard({
               Restart
             </button>
           ) : null}
+          {ready && st?.logged_in && provider === "codex" ? (
+            <button
+              className="btn btn-secondary btn-sm"
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void run("Getting a pairing code", async () => {
+                  setPair(await pairCodexConnection(conn.id));
+                })
+              }
+            >
+              Pair ChatGPT app
+            </button>
+          ) : null}
           {conn.state === "ready" || conn.state === "failed" ? (
             <button
               className="btn btn-secondary btn-sm"
@@ -1204,7 +1334,7 @@ function ConnectionCard({
               type="button"
               disabled={busy}
               onClick={() => {
-                if (confirmAction(`Sign ${conn.name} out of Claude?`)) {
+                if (confirmAction(`Sign ${conn.name} out of ${label}?`)) {
                   void run(
                     "Sign out",
                     () => claudeConnectionLogin(conn.id, { action: "logout" }),
@@ -1224,7 +1354,7 @@ function ConnectionCard({
               onClick={() => {
                 if (
                   confirmAction(
-                    `Remove ${conn.name}? Its Claude sign-in is deleted and the agent's container restarts. The containers' files are not touched.`,
+                    `Remove ${conn.name}? Its ${label} sign-in is deleted and the agent's container restarts. The containers' files are not touched.`,
                   )
                 ) {
                   void run(
@@ -1258,6 +1388,9 @@ function ConnectionForm({
   onCancel: () => void;
 }) {
   const [name, setName] = useState(conn?.name ?? "");
+  const [provider, setProvider] = useState<AIProvider>(
+    conn?.provider ?? "claude",
+  );
   const [mode, setMode] = useState(conn?.permission_mode ?? "default");
   const [grants, setGrants] = useState<ClaudeAgentContainerGrant[]>(
     conn?.containers ?? [],
@@ -1274,17 +1407,45 @@ function ConnectionForm({
         ev.preventDefault();
         onSave({
           name: name.trim(),
+          provider,
           permission_mode: mode,
           containers: grants,
         });
       }}
     >
+      {conn ? null : (
+        <div className="field">
+          <label className="field-label" htmlFor="ca-provider">
+            Assistant
+          </label>
+          <select
+            id="ca-provider"
+            className="field-input"
+            value={provider}
+            onChange={(e) => setProvider(e.target.value as AIProvider)}
+          >
+            <option value="claude">
+              Claude Code: remote control from claude.ai/code and the Claude app
+            </option>
+            <option value="codex">
+              Codex (ChatGPT): remote control is experimental on Linux
+            </option>
+            <option value="antigravity">
+              Antigravity (Google account): remote control from
+              antigravity.google.com
+            </option>
+          </select>
+          <p className="field-hint">{providerHint[provider]}</p>
+        </div>
+      )}
       <ModeFields
         name={name}
         mode={mode}
         modes={data.permission_modes}
         onName={setName}
         onMode={setMode}
+        nameLabel={provider === "claude" ? "Name on claude.ai" : "Name"}
+        showMode={provider === "claude"}
       />
       {grants.map((g, i) => (
         <fieldset key={g.id} className="stack">

@@ -72,7 +72,7 @@ export const ADMIN_SECTIONS: Section[] = [
     label: "Infrastructure",
     href: "/node",
     icon: "node",
-    description: "This node, storage, networking and the cluster, Docker, CodeHold, the Claude Agent and game server databases.",
+    description: "This node, storage, networking and the cluster, Docker, CodeHold, the AI agent and game server databases.",
     items: [{ kind: "node" }],
     match: (p) =>
       p === "/node" ||
@@ -81,6 +81,7 @@ export const ADMIN_SECTIONS: Section[] = [
       p === "/cloudflare" ||
       p === "/uptime" ||
       p === "/settings/cluster" ||
+      p === "/ai" ||
       p === "/claude-agent" ||
       p === "/databases",
     children: [
@@ -90,7 +91,7 @@ export const ADMIN_SECTIONS: Section[] = [
       { id: "network", label: "Network", href: "/network", match: (p) => (under("/network")(p) && p !== "/network/cluster") || p === "/cloudflare" },
       { id: "docker", label: "Docker", href: "/docker", capability: "docker", items: [{ kind: "docker" }], match: (p) => under("/docker")(p) || p === "/uptime" },
       { id: "codehold", label: "CodeHold", href: "/codehold", capability: "codehold", match: under("/codehold") },
-      { id: "claude-agent", label: "Claude Agent", href: "/claude-agent", capability: "claude_agent" },
+      { id: "claude-agent", label: "AI", href: "/ai", capability: "claude_agent" },
       { id: "databases", label: "Databases", href: "/databases", anyPermission: ["databases.manage"], match: exact("/databases") },
     ],
   },

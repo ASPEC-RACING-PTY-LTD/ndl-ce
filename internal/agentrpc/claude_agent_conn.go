@@ -47,7 +47,7 @@ func (h *Handler) claudeConn(ctx context.Context, action string, req claudeagent
 		if err := g.ConnSetup(ctx, c); err != nil {
 			return nil, err
 		}
-		return g.ConnStatus(ctx, id), nil
+		return g.ConnStatus(ctx, c), nil
 	case "conn-apply":
 		c, err := claudeagent.NormalizeConnection(*req.Conn)
 		if err != nil {
@@ -59,31 +59,36 @@ func (h *Handler) claudeConn(ctx context.Context, action string, req claudeagent
 		if err := g.ConnApply(ctx, c, req.APIURL, req.APIToken); err != nil {
 			return nil, err
 		}
-		return g.ConnStatus(ctx, id), nil
+		return g.ConnStatus(ctx, c), nil
 	case "conn-token":
 		return nil, g.ConnToken(ctx, id, req.APIURL, req.APIToken)
 	case "conn-status":
-		return g.ConnStatus(ctx, id), nil
+		return g.ConnStatus(ctx, *req.Conn), nil
 	case "conn-login-start":
-		u, err := g.ConnLoginStart(ctx, id)
+		info, err := g.ConnLoginStart(ctx, *req.Conn)
 		if err != nil {
 			return nil, err
 		}
-		st := g.ConnStatus(ctx, id)
-		st.LoginURL = u
+		st := g.ConnStatus(ctx, *req.Conn)
+		st.LoginURL, st.LoginUserCode, st.LoginPaste = info.URL, info.UserCode, info.Paste
 		return st, nil
 	case "conn-login-code":
-		return g.ConnLoginCode(ctx, id, req.Code)
+		return g.ConnLoginCode(ctx, *req.Conn, req.Code)
 	case "conn-logout":
-		if err := g.ConnLogout(ctx, id); err != nil {
+		if err := g.ConnLogout(ctx, *req.Conn); err != nil {
 			return nil, err
 		}
-		return g.ConnStatus(ctx, id), nil
+		return g.ConnStatus(ctx, *req.Conn), nil
 	case "conn-restart":
-		if err := g.ConnRestart(ctx, id); err != nil {
+		if err := g.ConnRestart(ctx, *req.Conn); err != nil {
 			return nil, err
 		}
-		return g.ConnStatus(ctx, id), nil
+		return g.ConnStatus(ctx, *req.Conn), nil
+	case "conn-pair":
+		if req.Conn.Provider != claudeagent.ProviderCodex {
+			return nil, errors.New("only Codex connections are paired with a code")
+		}
+		return g.ConnPair(ctx, id)
 	case "conn-remove":
 		return nil, g.ConnRemove(ctx, id)
 	case "ct-resolve":

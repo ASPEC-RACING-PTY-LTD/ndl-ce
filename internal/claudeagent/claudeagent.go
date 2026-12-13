@@ -91,6 +91,8 @@ type Request struct {
 
 // Status is what the agent reports about the container.
 type Status struct {
+	// Provider is the assistant (claude, codex, antigravity).
+	Provider  string `json:"provider,omitempty"`
 	Installed bool   `json:"installed"`
 	Version   string `json:"version,omitempty"`
 	LoggedIn  bool   `json:"logged_in"`
@@ -98,7 +100,11 @@ type Status struct {
 	Plan      string `json:"plan,omitempty"`
 	Service   string `json:"service,omitempty"`
 	LoginURL  string `json:"login_url,omitempty"`
-	Message   string `json:"message,omitempty"`
+	// LoginUserCode is a one-time code to type on the sign-in page
+	// (Codex); LoginPaste says a code from the page must be sent back.
+	LoginUserCode string `json:"login_user_code,omitempty"`
+	LoginPaste    bool   `json:"login_paste,omitempty"`
+	Message       string `json:"message,omitempty"`
 }
 
 // MountSource is a granted folder resolved on the host.
@@ -246,7 +252,7 @@ func ClaudeMD(grants []Grant) string {
 	b.WriteString("You run in a No-dal system container. Only the folders below are shared with you; ")
 	b.WriteString("everything else on the host is out of reach. Read-only folders refuse writes.\n\n")
 	if len(grants) == 0 {
-		b.WriteString("Nothing is shared yet. The operator grants access in No-dal under Claude Agent.\n")
+		b.WriteString("Nothing is shared yet. The operator grants access in No-dal under AI.\n")
 		return b.String()
 	}
 	for _, g := range grants {

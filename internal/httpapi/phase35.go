@@ -117,7 +117,7 @@ func (s *Server) disableFeature(w http.ResponseWriter, r *http.Request) {
 	}
 	if mod.ID == features.IDClaudeAgent && s.caHasContainer(r.Context(), p.User.ClusterID) {
 		writeJSON(w, http.StatusConflict, map[string]any{
-			"error": "remove the Claude Agent's container first (Claude Agent > Remove agent)",
+			"error": "remove the AI agent's container first (AI > Remove agent)",
 			"code":  "claude_agent_container",
 		})
 		return

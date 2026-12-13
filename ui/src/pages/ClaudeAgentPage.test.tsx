@@ -5,7 +5,7 @@ import { ClaudeAgentPage } from "./ClaudeAgentPage";
 
 type Call = { method: string; path: string; body?: string };
 
-function mock(state: Record<string, unknown>) {
+function mock(state: Record<string, unknown>, extra?: (path: string, method: string, body?: string) => unknown) {
   const calls: Call[] = [];
   let overview: Record<string, unknown> = {
     enabled: true,
@@ -38,7 +38,10 @@ function mock(state: Record<string, unknown>) {
     const body = typeof init?.body === "string" ? init.body : undefined;
     calls.push({ method, path: url.pathname + url.search, body });
     let out: unknown = overview;
-    if (url.pathname === "/api/v1/claude-agent/login") {
+    const fromExtra = extra?.(url.pathname, method, body);
+    if (fromExtra !== undefined) {
+      out = fromExtra;
+    } else if (url.pathname === "/api/v1/claude-agent/login") {
       const action = JSON.parse(body ?? "{}").action;
       out =
         action === "start"
@@ -179,6 +182,114 @@ describe("Claude Agent", () => {
   it("points to Add Features while off", async () => {
     mock({ enabled: false });
     render(<ClaudeAgentPage />);
-    expect(await screen.findByText("Claude Agent is off")).toBeTruthy();
+    expect(await screen.findByText("AI is off")).toBeTruthy();
+  });
+
+  it("adds a connection running Codex or Antigravity instead of Claude", async () => {
+    const calls = mock({ containers: [], connections: [], max_connections: 8 });
+    render(<ClaudeAgentPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add connection" }));
+    const form = screen.getByLabelText("Assistant").closest("form")!;
+    expect(within(form).getByLabelText("Permissions in chats")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Assistant"), { target: { value: "antigravity" } });
+    // Permission modes are Claude Code's own; the name is just a name.
+    expect(within(form).queryByLabelText("Permissions in chats")).toBeNull();
+    expect(within(form).getByText(/personal Google account/)).toBeTruthy();
+    fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "Gem" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Add connection" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/api/v1/claude-agent/connections")).toBe(true));
+    const body = JSON.parse(calls.find((c) => c.path === "/api/v1/claude-agent/connections")!.body!);
+    expect(body).toMatchObject({ name: "Gem", provider: "antigravity" });
+  });
+
+  it("signs a Codex connection in with a device code and pairs the ChatGPT app", async () => {
+    setAutoConfirm(true);
+    let signedIn = false;
+    const conn = (logged: boolean) => ({
+      id: "cx",
+      name: "Ops",
+      provider: "codex",
+      provider_label: "Codex (ChatGPT)",
+      permission_mode: "default",
+      containers: [],
+      state: "ready",
+      work_dir: "/conn/cx",
+      hidden: ".env",
+      status: { provider: "codex", installed: true, logged_in: logged, service: logged ? "active" : "inactive" },
+    });
+    const calls = mock({ containers: [], connections: [conn(false)], max_connections: 8 }, (path, _method, body) => {
+      if (path === "/api/v1/claude-agent/connections/cx/login") {
+        const action = JSON.parse(body ?? "{}").action;
+        if (action === "start") {
+          return { provider: "codex", installed: true, logged_in: false, login_url: "https://auth.openai.com/codex/device", login_user_code: "Z66O-RLSLG" };
+        }
+        signedIn = true;
+        return { provider: "codex", installed: true, logged_in: true, service: "activating" };
+      }
+      if (path === "/api/v1/claude-agent/connections/cx/pair") {
+        return { code: "AB12-CD34", link: "https://chatgpt.com/codex/pair?pairing_code=AB12-CD34", note: "Experimental: pair from the ChatGPT app." };
+      }
+      if (path === "/api/v1/claude-agent") {
+        return undefined;
+      }
+      return undefined;
+    });
+    render(<ClaudeAgentPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("Z66O-RLSLG")).toBeTruthy();
+    // Nothing is pasted back for Codex.
+    expect(screen.queryByLabelText("Code from the sign-in page")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "I've entered the code" }));
+    await waitFor(() => expect(signedIn).toBe(true));
+    const finish = calls.find((c) => c.path === "/api/v1/claude-agent/connections/cx/login" && JSON.parse(c.body ?? "{}").action === "code");
+    expect(JSON.parse(finish!.body!)).toEqual({ action: "code", code: "" });
+    cleanup();
+    mock({ containers: [], connections: [conn(true)], max_connections: 8 }, (path) =>
+      path === "/api/v1/claude-agent/connections/cx/pair"
+        ? { code: "AB12-CD34", link: "https://chatgpt.com/codex/pair?pairing_code=AB12-CD34", note: "Experimental: pair from the ChatGPT app." }
+        : undefined,
+    );
+    render(<ClaudeAgentPage />);
+    expect(await screen.findByText(/Remote control is experimental in Codex/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Pair ChatGPT app" }));
+    expect(await screen.findByText("AB12-CD34")).toBeTruthy();
+    setAutoConfirm(false);
+  });
+
+  it("signs an Antigravity connection in with a pasted code", async () => {
+    const calls = mock(
+      {
+        containers: [],
+        max_connections: 8,
+        connections: [
+          {
+            id: "ag",
+            name: "Gem",
+            provider: "antigravity",
+            provider_label: "Antigravity (Google)",
+            permission_mode: "default",
+            containers: [],
+            state: "ready",
+            work_dir: "/conn/ag",
+            hidden: ".env",
+            status: { provider: "antigravity", installed: true, logged_in: false, service: "inactive" },
+          },
+        ],
+      },
+      (path, _m, body) =>
+        path === "/api/v1/claude-agent/connections/ag/login"
+          ? JSON.parse(body ?? "{}").action === "start"
+            ? { installed: true, logged_in: false, login_url: "https://accounts.google.com/o/oauth2/auth?x=1", login_paste: true }
+            : { installed: true, logged_in: true }
+          : undefined,
+    );
+    render(<ClaudeAgentPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText(/approve with your Google account/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Code from the sign-in page"), { target: { value: "4/0AVGzR1A-example" } });
+    fireEvent.click(screen.getByRole("button", { name: "Finish sign-in" }));
+    await waitFor(() =>
+      expect(calls.some((c) => c.path === "/api/v1/claude-agent/connections/ag/login" && c.body?.includes("4/0AVGzR1A-example"))).toBe(true),
+    );
   });
 });

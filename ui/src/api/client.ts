@@ -6377,6 +6377,8 @@ export type ClaudeAgentGrant = {
   restart?: boolean;
 };
 export type ClaudeAgentStatus = {
+  /** claude, codex or antigravity. */
+  provider?: AIProvider;
   installed: boolean;
   version?: string;
   logged_in: boolean;
@@ -6384,8 +6386,14 @@ export type ClaudeAgentStatus = {
   plan?: string;
   service?: string;
   login_url?: string;
+  /** A one-time code to type on the sign-in page (Codex). */
+  login_user_code?: string;
+  /** Whether a code from the sign-in page must be pasted back. */
+  login_paste?: boolean;
   message?: string;
 };
+/** An AI assistant a connection runs. */
+export type AIProvider = "claude" | "codex" | "antigravity";
 export type ClaudeAgentServer = {
   id: string;
   name: string;
@@ -6422,6 +6430,9 @@ export type ClaudeAgentContainerGrant = {
 export type ClaudeAgentConnection = {
   id: string;
   name: string;
+  provider?: AIProvider;
+  provider_label?: string;
+  context_files?: string[];
   permission_mode: string;
   containers: ClaudeAgentContainerGrant[];
   state: string;
@@ -6439,6 +6450,8 @@ export type ClaudeAgentContainer = {
 };
 export type ClaudeAgentConnectionBody = {
   name: string;
+  /** Chosen when the connection is added; it cannot change afterwards. */
+  provider?: AIProvider;
   permission_mode: string;
   containers: ClaudeAgentContainerGrant[];
 };
@@ -6483,6 +6496,14 @@ export async function restartClaudeConnection(
       `/claude-agent/connections/${encodeURIComponent(id)}/restart`,
       { method: "POST" },
     ),
+  );
+}
+/** pairCodexConnection makes a short-lived code that pairs the ChatGPT app with a Codex connection (experimental). */
+export async function pairCodexConnection(id: string): Promise<{ code: string; link?: string; note: string }> {
+  return readJson(
+    await request(`/claude-agent/connections/${encodeURIComponent(id)}/pair`, {
+      method: "POST",
+    }),
   );
 }
 export async function removeClaudeConnection(id: string): Promise<unknown> {
