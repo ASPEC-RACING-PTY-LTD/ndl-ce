@@ -655,7 +655,7 @@ func (s *Server) edgeLearnKeys(ctx context.Context, clusterID string, keys map[s
 // edgeDDoSRules returns, per edge node, the DDoS rules for what it
 // forwards: the target's limits on the edge's public ports, so a flood is
 // dropped on the edge before it ever enters the tunnel.
-func (s *Server) edgeDDoSRules(ctx context.Context, clusterID string, targets []ddosResolved) map[string][]shield.Rule {
+func (s *Server) edgeDDoSRules(ctx context.Context, clusterID, controlID string, ddos ddosConfig, targets []ddosResolved) map[string][]shield.Rule {
 	cfg, err := s.loadEdge(ctx, clusterID)
 	if err != nil || len(cfg.Forwards) == 0 {
 		return nil
@@ -664,13 +664,38 @@ func (s *Server) edgeDDoSRules(ctx context.Context, clusterID string, targets []
 	if err != nil {
 		return nil
 	}
+	out := map[string][]shield.Rule{}
+	// Every edge node gets the base rules, protected targets or not.
+	forwarded := map[string]map[int]bool{}
+	for _, f := range forwards {
+		if !f.active || f.EdgeNodeID == "" || f.EdgeNodeID == controlID {
+			continue
+		}
+		if forwarded[f.EdgeNodeID] == nil {
+			forwarded[f.EdgeNodeID] = map[int]bool{}
+		}
+		for _, p := range f.Resolved {
+			if p.Protocol != "tcp" {
+				continue
+			}
+			end := p.PortEnd
+			if end < p.Port {
+				end = p.Port
+			}
+			for port := p.Port; port <= end && port-p.Port < 65536; port++ {
+				forwarded[f.EdgeNodeID][port] = true
+			}
+		}
+	}
+	for nodeID, tcp := range forwarded {
+		out[nodeID] = append(out[nodeID], edgeBaseRules(ddos, tcp)...)
+	}
 	byRef := map[string]ddosResolved{}
 	for _, t := range targets {
 		if t.Enabled && t.RefID != "" {
 			byRef[t.Kind+"/"+t.RefID] = t
 		}
 	}
-	out := map[string][]shield.Rule{}
 	for _, f := range forwards {
 		if !f.active {
 			continue
@@ -707,6 +732,49 @@ func (s *Server) edgeDDoSRules(ctx context.Context, clusterID string, targets []
 		out[f.EdgeNodeID] = append(out[f.EdgeNodeID], rule)
 	}
 	return out
+}
+
+// edgeControlPort is where an ndl-control installed on a worker (the nodal
+// package pulls it in) serves its unclaimed setup page. An edge node is on
+// the internet, so the port is closed there unless a forward publishes it.
+const edgeControlPort = 8080
+
+// edgeSSHLimits slow password guessing on an edge node's SSH without
+// locking out its admins: a few new connections a second and a few open
+// connections per source.
+var edgeSSHLimits = shield.Limits{SYNPerSource: 3, ConnsPerSource: 6}
+
+// edgeBaseRules are the rules every edge node gets: the control port is
+// closed and SSH is limited (or, with an allow list, closed to everyone
+// else). A port an edge forwards (tcp) is left to its forward.
+func edgeBaseRules(ddos ddosConfig, tcp map[int]bool) []shield.Rule {
+	all := []string{"0.0.0.0/0", "::/0"}
+	var out []shield.Rule
+	if !tcp[edgeControlPort] {
+		out = append(out, shield.Rule{
+			ID: "edge:control", Name: "NDL control port on edge", Host: true,
+			Protocol: shield.ProtoTCP, Ports: []string{fmt.Sprint(edgeControlPort)},
+			Action: shield.ActionDrop, Block: all,
+		})
+	}
+	if !tcp[22] {
+		ssh := shield.Rule{
+			ID: "edge:ssh", Name: "SSH on edge", Host: true,
+			Protocol: shield.ProtoTCP, Ports: []string{"22"},
+			Limits: edgeSSHLimits, Action: shield.ActionDrop,
+		}
+		if len(ddos.EdgeSSHAllow) > 0 {
+			ssh.Allow = append([]string(nil), ddos.EdgeSSHAllow...)
+			ssh.Block = all
+		}
+		out = append(out, ssh)
+	}
+	return out
+}
+
+// edgeRuleNames names the base rules for views and attack notices.
+func edgeRuleNames() map[string]string {
+	return map[string]string{"edge:control": "NDL control port on edge", "edge:ssh": "SSH on edge"}
 }
 
 // ---- API ----

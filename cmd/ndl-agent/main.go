@@ -76,6 +76,7 @@ func main() {
 	go watchShield(h.Shield)
 	go watchEdge(h.Edge)
 	go disableOrphanUnits(dir)
+	go retireControl()
 	go scrapeMetrics(ms, dir)
 	go watchDisk(h.Disk)
 	go watchFDs()

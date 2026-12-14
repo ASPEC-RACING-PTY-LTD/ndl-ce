@@ -13,6 +13,17 @@ die() {
   exit 1
 }
 
+# --worker installs the agent only, for a machine that joins a cluster
+# (nodalctl cluster join). Without it this machine becomes a control node.
+role=control
+for arg in "$@"; do
+  case "$arg" in
+    --worker) role=worker ;;
+    *) die "unknown option: $arg (use --worker for a node that joins a cluster)" ;;
+  esac
+done
+[ "${NODAL_ROLE:-}" = "worker" ] && role=worker
+
 [ "$(id -u)" -eq 0 ] || die "must run as root"
 [ -r /etc/os-release ] || die "/etc/os-release is not readable"
 [ -d /run/systemd/system ] || die "systemd is required"
@@ -66,6 +77,11 @@ EOF
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
+if [ "$role" = "worker" ]; then
+  apt-get install -y ndl-agent nodalctl
+  echo "No-dal agent is installed. Join this machine with: sudo nodalctl cluster join --url ... --token ..."
+  exit 0
+fi
 apt-get install -y nodal
 
 n=0

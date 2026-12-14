@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -18,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/no-dal/ndl-ce/internal/hostos/debian"
 	"github.com/no-dal/ndl-ce/internal/identity"
 )
 
@@ -120,6 +122,14 @@ func cmdClusterJoin(args []string) error {
 	// certificate. Guests are their own units, so this does not stop them.
 	if err := exec.Command("systemctl", "restart", "ndl-agent.service").Run(); err != nil {
 		fmt.Println("Restart the agent to open its TLS port: sudo systemctl restart ndl-agent")
+	}
+	// A worker is driven by the control node. A control plane installed
+	// here by the nodal metapackage was never claimed: turn it off so its
+	// setup page is not left open.
+	if retired, err := debian.RetireUnclaimedControl(context.Background()); err != nil {
+		fmt.Printf("Turn off this machine's unused control plane: sudo systemctl disable --now ndl-control.socket ndl-control.service (%v)\n", err)
+	} else if retired {
+		fmt.Println("Turned off this machine's unused control plane (port 8080).")
 	}
 	if joined.ListenAddr != "" {
 		fmt.Printf("The control node reaches this agent at %s. Allow TCP %s in from the control node.\n", joined.ListenAddr, portOf(joined.ListenAddr))

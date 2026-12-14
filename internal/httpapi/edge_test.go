@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"testing"
@@ -161,6 +162,29 @@ func TestEdgeForwardsGameServerThroughVPS(t *testing.T) {
 	if r == nil || !r.Host || r.Protocol != shield.ProtoUDP || strings.Join(r.Ports, ",") != "27015" || vpsAgent.fakeShield.spec.TrustLocal {
 		t.Fatalf("edge ddos rule = %+v", r)
 	}
+	// Every edge closes the control port (an unclaimed ndl-control pulled
+	// in by the nodal package) and limits SSH.
+	if c := vpsAgent.rule("edge:control"); c == nil || !c.Host || c.Protocol != shield.ProtoTCP || strings.Join(c.Ports, ",") != "8080" ||
+		strings.Join(c.Block, ",") != "0.0.0.0/0,::/0" {
+		t.Fatalf("edge control rule = %+v", c)
+	}
+	if ssh := vpsAgent.rule("edge:ssh"); ssh == nil || strings.Join(ssh.Ports, ",") != "22" || len(ssh.Block) != 0 ||
+		ssh.Limits.SYNPerSource == 0 || ssh.Limits.ConnsPerSource == 0 {
+		t.Fatalf("edge ssh rule = %+v", ssh)
+	}
+	if homeShield.rule("edge:control") != nil {
+		t.Fatal("the control node closed its own control port")
+	}
+	if code, out := jsonCall(t, ts, cookie, "PUT", "/api/v1/ddos/settings", `{"edge_ssh_allow":["bad"]}`); code != http.StatusBadRequest {
+		t.Fatalf("bad allow list = %d %v", code, out)
+	}
+	if code, out := jsonCall(t, ts, cookie, "PUT", "/api/v1/ddos/settings", `{"edge_ssh_allow":["198.51.100.7"]}`); code != http.StatusOK {
+		t.Fatalf("allow list = %d %v", code, out)
+	}
+	s.tickDDoS(ctx)
+	if ssh := vpsAgent.rule("edge:ssh"); ssh == nil || strings.Join(ssh.Allow, ",") != "198.51.100.7/32" || strings.Join(ssh.Block, ",") != "0.0.0.0/0,::/0" {
+		t.Fatalf("edge ssh allow rule = %+v", ssh)
+	}
 	if code, out = jsonCall(t, ts, cookie, "GET", "/api/v1/ddos", ""); code != http.StatusOK {
 		t.Fatalf("ddos view %d %v", code, out)
 	}
@@ -204,5 +228,24 @@ func TestEdgeForwardsGameServerThroughVPS(t *testing.T) {
 	cfg, _ := s.loadEdge(ctx, cluster.ID)
 	if len(cfg.Tunnels) != 0 {
 		t.Fatalf("tunnel kept: %+v", cfg.Tunnels)
+	}
+}
+
+// The base rules render, and with an allow list SSH is accepted from it
+// before everyone else is blocked.
+func TestEdgeBaseRulesRender(t *testing.T) {
+	spec := shield.Spec{Mode: shield.ModeEnforce, Rules: edgeBaseRules(ddosConfig{EdgeSSHAllow: []string{"198.51.100.7/32"}}, map[int]bool{80: true})}
+	script, err := shield.Render(spec, shield.Env{Devices: []string{"eth0"}, Host: []netip.Addr{netip.MustParseAddr("203.0.113.1")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`tcp dport { 8080 } jump r0`, `tcp dport { 22 } jump r1`, `r1_allow4 { type ipv4_addr; flags interval; auto-merge; elements = { 198.51.100.7/32 }`} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("script lacks %q:\n%s", want, script)
+		}
+	}
+	// A forwarded control or SSH port is left to its forward.
+	if rs := edgeBaseRules(ddosConfig{}, map[int]bool{8080: true, 22: true}); len(rs) != 0 {
+		t.Fatalf("rules on forwarded ports: %+v", rs)
 	}
 }

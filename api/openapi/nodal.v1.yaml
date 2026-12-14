@@ -14652,7 +14652,7 @@ paths:
   /ddos/settings:
     put:
       operationId: putDDoSSettings
-      summary: Change mode (enforce or monitor), trusted and blocked networks, interfaces, automatic game server protection, kernel hardening, the attack threshold and alerts. Only fields sent change. Applied at once. Requires ddos.manage.
+      summary: Change mode (enforce or monitor), trusted and blocked networks, interfaces, automatic game server protection, kernel hardening, the attack threshold, alerts and who may reach SSH on edge nodes (edge_ssh_allow). Only fields sent change. Applied at once. Requires ddos.manage.
       requestBody:
         required: true
         content:

@@ -144,11 +144,23 @@ func InstallArgv(dryRun bool, version string, allowDowngrades bool) ([]string, e
 		argv = append(argv, "--dry-run")
 	}
 	argv = append(argv, "install")
-	for _, name := range PackageNames {
+	worker := WorkerOnly()
+	pkgs := PackageNames
+	if worker {
+		pkgs = WorkerPackageNames
+	}
+	for _, name := range pkgs {
 		if v != "" {
 			name += "=" + v
 		}
 		argv = append(argv, name)
+	}
+	if worker {
+		// The control plane goes in the same transaction ("pkg-" removes):
+		// the nodal metapackage pins ndl-agent to its own version.
+		for _, name := range ControlPackageNames {
+			argv = append(argv, name+"-")
+		}
 	}
 	return argv, nil
 }
@@ -217,9 +229,15 @@ func RollbackLaunchArgv(version, dump string) ([]string, error) {
 		"--description=No-dal platform rollback",
 		"--property=RemainAfterExit=yes",
 		"--setenv=DEBIAN_FRONTEND=noninteractive",
-		"--property=ExecStartPost=" + start,
-		"--property=ExecStopPost=" + start,
 	}
+	if WorkerOnly() {
+		// A worker has no control plane or database to restore.
+		return append(append(argv, "--"), install...), nil
+	}
+	argv = append(argv,
+		"--property=ExecStartPost="+start,
+		"--property=ExecStopPost="+start,
+	)
 	if dump != "" {
 		if !safeLocator(dump) {
 			return nil, fmt.Errorf("dump locator is invalid")

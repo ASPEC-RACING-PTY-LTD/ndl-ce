@@ -277,8 +277,8 @@ func runCheck(ctx context.Context, res UpdateResult, exec ExecFunc) (UpdateResul
 func readPolicies(ctx context.Context, exec ExecFunc) ([]PackageStatus, []PreviewItem, string) {
 	pkgs := make([]PackageStatus, 0, len(PackageNames))
 	items := make([]PreviewItem, 0, len(PackageNames))
-	var controlVer string
-	for _, name := range PackageNames {
+	var controlVer, agentVer string
+	for _, name := range debian.CorePackages() {
 		argv, err := debian.PolicyArgv(name)
 		if err != nil {
 			continue
@@ -299,13 +299,20 @@ func readPolicies(ctx context.Context, exec ExecFunc) ([]PackageStatus, []Previe
 			st = "update_available"
 			act = "upgrade"
 		}
-		if name == "ndl-control" {
+		switch name {
+		case "ndl-control":
 			controlVer = pol.Installed
+		case "ndl-agent":
+			agentVer = pol.Installed
 		}
 		pkgs = append(pkgs, PackageStatus{Name: name, Version: pol.Installed, Status: st})
 		items = append(items, PreviewItem{
 			Name: name, CurrentVersion: pol.Installed, CandidateVersion: pol.Candidate, Action: act,
 		})
+	}
+	if controlVer == "" || controlVer == "(none)" {
+		// A worker runs the agent only.
+		controlVer = agentVer
 	}
 	return pkgs, items, controlVer
 }
@@ -417,7 +424,7 @@ func preflightHost(ctx context.Context, res *UpdateResult, exec ExecFunc, add fu
 		}
 	}
 	var heldCore []string
-	for _, name := range PackageNames {
+	for _, name := range debian.CorePackages() {
 		if held[name] {
 			heldCore = append(heldCore, name)
 		}
@@ -773,7 +780,7 @@ func runRollback(ctx context.Context, req UpdateRequest, res UpdateResult, exec 
 	}
 	res.PreviousVersion = version
 	res.Packages = make([]PackageStatus, 0, len(PackageNames))
-	for _, name := range PackageNames {
+	for _, name := range debian.CorePackages() {
 		res.Packages = append(res.Packages, PackageStatus{Name: name, Version: version, Status: "not_reported"})
 	}
 	dump := ""

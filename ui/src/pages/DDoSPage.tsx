@@ -559,6 +559,7 @@ function SettingsTab({ data, canManage, busy, onSave }: { data: DDoSOverview; ca
   const [hardening, setHardening] = useState(s.hardening);
   const [attack, setAttack] = useState(String(s.attack_pps));
   const [notify, setNotify] = useState(s.notify);
+  const [sshAllow, setSSHAllow] = useState((s.edge_ssh_allow ?? []).join("\n"));
   const off = !canManage;
   return (
     <form
@@ -576,6 +577,7 @@ function SettingsTab({ data, canManage, busy, onSave }: { data: DDoSOverview; ca
           hardening,
           attack_pps: Number(attack) || 1000,
           notify,
+          edge_ssh_allow: lines(sshAllow),
         });
       }}
     >
@@ -619,6 +621,13 @@ function SettingsTab({ data, canManage, busy, onSave }: { data: DDoSOverview; ca
         </label>
         <textarea id="ddos-blocked" className="field-input" rows={3} value={blocked} disabled={off} placeholder="One address or CIDR per line" onChange={(e) => setBlocked(e.target.value)} />
         <p className="field-hint">Dropped on every target, for good.</p>
+      </div>
+      <div className="field">
+        <label className="field-label" htmlFor="ddos-edge-ssh">
+          SSH on edge nodes allowed from
+        </label>
+        <textarea id="ddos-edge-ssh" className="field-input" rows={2} value={sshAllow} disabled={off} placeholder="Anyone, rate limited" onChange={(e) => setSSHAllow(e.target.value)} />
+        <p className="field-hint">Edge nodes are on the internet. Their NDL control port is always closed; with addresses here, SSH is closed to everyone else too. Keep the provider's console as a way back in if your address changes.</p>
       </div>
       <div className="field">
         <label className="field-label" htmlFor="ddos-ifaces">

@@ -6084,6 +6084,7 @@ export type DDoSSettings = {
   auto_game_servers: boolean;
   attack_pps: number;
   notify: boolean;
+  edge_ssh_allow?: string[] | null;
 };
 export type DDoSBan = {
   addr: string;

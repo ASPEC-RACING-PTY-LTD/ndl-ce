@@ -17,7 +17,7 @@ From the terminal:
 nodalctl cluster join-token create
 
 # On the new machine
-curl -fsSL https://raw.githubusercontent.com/ASPEC-RACING-PTY-LTD/ndl-ce/main/packaging/bootstrap/get-nodal.sh | sudo sh
+curl -fsSL https://raw.githubusercontent.com/ASPEC-RACING-PTY-LTD/ndl-ce/main/packaging/bootstrap/get-nodal.sh | sudo sh -s -- --worker
 sudo nodalctl cluster join --url https://CONTROL --token TOKEN \
   --fingerprint SHA256 [--advertise PUBLIC_IP]
 ```
@@ -43,6 +43,16 @@ The join always goes to `--url`, even on a machine that already runs
 No-DAL. It saves the node certificate under `/var/lib/ndl` and restarts
 `ndl-agent`, which then opens its TLS port. Guests are their own systemd
 units and keep running.
+
+A worker runs the agent only: `--worker` installs `ndl-agent` and
+`nodalctl`, not the control plane, its database or the web UI. A machine
+installed with the full `nodal` package before joining has an unclaimed
+control plane serving its setup page on port 8080; the join turns it off,
+and so does the agent (checked at start and hourly) on workers joined
+earlier. It is masked, and a claimed control plane (an HA standby) is never
+touched. The next platform update of such a worker removes the `nodal`,
+`ndl-ui` and `ndl-control` packages; data in `/var/lib/ndl` stays. To run a
+control plane on a worker on purpose: `systemctl unmask ndl-control.service`.
 
 Allow inbound TCP 9444 on the worker from the control node (for a VPS, in
 the provider's firewall or security group).

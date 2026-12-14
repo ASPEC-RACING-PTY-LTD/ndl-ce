@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -72,6 +73,8 @@ type Server struct {
 	ipRecovery sync.Map
 	// ipRecoveryLimit rate-limits IP allowlist recovery attempts.
 	ipRecoveryLimit recoveryLimiter
+	claimLimit      claimLimiter
+	denied          deniedLog
 	Store           appdb.Store
 	Lockout         *auth.Lockout
 	Agent           Agent
@@ -1035,7 +1038,7 @@ func (s *Server) Handler() http.Handler {
 	if s.UI != nil {
 		mux.Handle("/", s.spa())
 	}
-	return countChanges(s.markReadRequests(mux))
+	return s.logDenied(countChanges(s.markReadRequests(mux)))
 }
 
 func (s *Server) spa() http.Handler {
@@ -1167,6 +1170,15 @@ func (s *Server) setupClaim(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "this host is being recovered from a platform backup")
 		return
 	}
+	limited, ip := !localDirect(r), s.clientIP(r)
+	if limited {
+		if no, wait := s.claimLimit.blocked(ip, s.now()); no {
+			s.audit(r, "", "", "setup.claim", "denied", "too many attempts")
+			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+			writeErr(w, http.StatusTooManyRequests, "too many wrong setup tokens; try again later, or run nodalctl setup on the host")
+			return
+		}
+	}
 	if err := s.ensureCluster(r.Context()); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -1182,6 +1194,9 @@ func (s *Server) setupClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !secutil.EqualHash(st.TokenHash, secutil.HashSHA256(req.Token)) {
+		if limited {
+			s.claimLimit.fail(ip, s.now())
+		}
 		s.audit(r, cluster.ID, "", "setup.claim", "denied", "bad token")
 		writeErr(w, http.StatusUnauthorized, "invalid setup token")
 		return

@@ -64,6 +64,9 @@ type ddosConfig struct {
 	Notify    bool               `json:"notify"`
 	Targets   []ddosTarget       `json:"targets"`
 	Bans      map[string]ddosBan `json:"bans"`
+	// EdgeSSHAllow, when set, are the only sources that reach SSH on edge
+	// nodes. Empty leaves SSH open there, rate limited.
+	EdgeSSHAllow []string `json:"edge_ssh_allow,omitempty"`
 }
 
 // ddosTarget is one protected service.
@@ -443,9 +446,13 @@ func (s *Server) tickDDoS(ctx context.Context) {
 		return
 	}
 	spec := s.ddosSpec(cfg, targets)
-	edgeRules := s.edgeDDoSRules(ctx, cluster.ID, targets)
+	controlID := ""
 	if control, _ := s.Store.GetNode(ctx, cluster.ID); control != nil {
-		ddosLocalEdge(&spec, edgeRules, control.ID)
+		controlID = control.ID
+	}
+	edgeRules := s.edgeDDoSRules(ctx, cluster.ID, controlID, cfg, targets)
+	if controlID != "" {
+		ddosLocalEdge(&spec, edgeRules, controlID)
 	}
 	status, err := s.Shield.Shield(ctx, "status", nil, "", 0)
 	st.mu.Lock()
@@ -491,7 +498,7 @@ func (s *Server) sampleDDoS(ctx context.Context, clusterID string, cfg ddosConfi
 		now = s.now()
 	}
 	dt := now.Sub(st.prevAt).Seconds()
-	names := map[string]string{}
+	names := edgeRuleNames()
 	for _, t := range targets {
 		names[t.ID] = t.Name
 	}
@@ -688,7 +695,7 @@ func (s *Server) ddosView(ctx context.Context, clusterID string, history bool) (
 		attacks[id] = true
 	}
 	st.mu.Unlock()
-	names := map[string]string{}
+	names := edgeRuleNames()
 	views := make([]ddosTargetView, 0, len(targets))
 	for _, t := range targets {
 		names[t.ID] = t.Name
@@ -808,6 +815,7 @@ type ddosSettingsReq struct {
 	AutoGameServers *bool     `json:"auto_game_servers"`
 	AttackPPS       *int      `json:"attack_pps"`
 	Notify          *bool     `json:"notify"`
+	EdgeSSHAllow    *[]string `json:"edge_ssh_allow"`
 }
 
 func (s *Server) putDDoSSettings(w http.ResponseWriter, r *http.Request) {
@@ -853,6 +861,13 @@ func (s *Server) putDDoSSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.Notify != nil {
 			cfg.Notify = *req.Notify
+		}
+		if req.EdgeSSHAllow != nil {
+			allow := shield.Spec{Trusted: *req.EdgeSSHAllow}
+			if err := allow.Normalize(); err != nil {
+				return fmt.Errorf("edge SSH allow list: %w", err)
+			}
+			cfg.EdgeSSHAllow = allow.Trusted
 		}
 		// Normalize here too so the stored lists are the cleaned ones.
 		probe := shield.Spec{Mode: cfg.Mode, Devices: cfg.Interfaces, Trusted: cfg.Trusted, Blocked: cfg.Blocked}

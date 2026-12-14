@@ -41,7 +41,7 @@ import {
 } from "../components/AgentTunnelSetup";
 
 const INSTALL_CMD =
-  "curl -fsSL https://raw.githubusercontent.com/ASPEC-RACING-PTY-LTD/ndl-ce/main/packaging/bootstrap/get-nodal.sh | sudo sh";
+  "curl -fsSL https://raw.githubusercontent.com/ASPEC-RACING-PTY-LTD/ndl-ce/main/packaging/bootstrap/get-nodal.sh | sudo sh -s -- --worker";
 
 function message(err: unknown, fallback: string): string {
   return err instanceof ApiError
