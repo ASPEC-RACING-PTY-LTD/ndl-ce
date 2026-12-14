@@ -635,13 +635,23 @@ func (s *Server) caAgentAuthAny(w http.ResponseWriter, r *http.Request) (string,
 		writeErr(w, http.StatusUnauthorized, "agent token required")
 		return "", caConfig{}, nil, false
 	}
+	// A database that is down (restarting for an update) is not a bad
+	// token: say so, so the agent retries instead of reporting its token.
 	cluster, err := s.Store.GetCluster(r.Context())
-	if err != nil || cluster == nil {
+	if err != nil {
+		caUnavailable(w)
+		return "", caConfig{}, nil, false
+	}
+	if cluster == nil {
 		writeErr(w, http.StatusUnauthorized, "agent token is not valid")
 		return "", caConfig{}, nil, false
 	}
 	c, err := s.caLoad(r.Context(), cluster.ID)
-	if err != nil || !s.caEnabled(r.Context(), cluster.ID) {
+	if err != nil {
+		caUnavailable(w)
+		return "", caConfig{}, nil, false
+	}
+	if !s.caEnabled(r.Context(), cluster.ID) {
 		writeErr(w, http.StatusUnauthorized, "agent token is not valid")
 		return "", caConfig{}, nil, false
 	}
@@ -763,4 +773,10 @@ func (s *Server) claudeConnPair(w http.ResponseWriter, r *http.Request) {
 		"code": out.Code, "link": out.Link,
 		"note": "Experimental: open the ChatGPT app, Codex, and add this computer with the code (or open the link on your phone). The code is short-lived.",
 	})
+}
+
+// caUnavailable answers an agent call that could not reach the database.
+func caUnavailable(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "10")
+	writeErr(w, http.StatusServiceUnavailable, "No-dal's database is not reachable right now (it may be restarting for an update); try again shortly")
 }
