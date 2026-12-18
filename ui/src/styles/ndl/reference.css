@@ -11,8 +11,8 @@
     --control-h: 2.125rem;
     --control-h-sm: 1.75rem;
     --row-h: 2.25rem;
-    --header-h: 3.25rem;
-    --sidebar-w: 15.25rem;
+    --header-h: clamp(3rem, 5dvh, 3.25rem);
+    --sidebar-w: clamp(13.75rem, 12vw, 15.25rem);
     --gutter: 1.5rem;
     --radius: 10px;
     --radius-sm: 6px;
@@ -39,10 +39,13 @@
 
   @media (min-width: 1024px) {
     :scope:not([data-density]) {
-      --gutter: clamp(1.5rem, 2.2vw, 3.5rem);
+      --gutter: clamp(1.25rem, min(2vw, 3dvh), 3rem);
+      --space-4: clamp(.8rem, 1.4dvh, 1rem);
+      --space-5: clamp(1rem, 1.8dvh, 1.5rem);
+      --space-6: clamp(1rem, 2dvh, 2rem);
     }
     :scope:not([data-density]) .nav-link {
-      min-height: 2.45rem;
+      min-height: clamp(2rem, 3.3dvh, 2.45rem);
       font-size: var(--fs-md);
     }
   }
@@ -166,7 +169,7 @@
 
   .page-header:not(.is-section) .page-title,
   .page > .page-header .page-title {
-    font-size: clamp(1.65rem, 2vw, 2.15rem);
+    font-size: clamp(1.65rem, min(2vw, 3dvh), 2.15rem);
     font-weight: 700;
     letter-spacing: -0.04em;
     line-height: 1.2;

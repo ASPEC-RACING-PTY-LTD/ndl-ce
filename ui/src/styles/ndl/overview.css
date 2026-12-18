@@ -1,6 +1,10 @@
 .shell .ndl-overview {
   --paper:var(--bg-surface); --rule:var(--line); --ink:var(--fg-primary); --faint:var(--fg-tertiary); --lilac:var(--accent);
-  --viz-cyan:#b598ff; --viz-violet:#56ddd1; --gap:clamp(.9rem,1.2vw,1.55rem);
+  --viz-cyan:#b598ff; --viz-violet:#56ddd1; --gap:clamp(.75rem,min(1.2vw,1.55dvh),1.55rem);
+  --pad:clamp(.8rem,1.55dvh,1.3rem);
+  --section-gap:clamp(.55rem,1dvh,1rem);
+  --trend-height:clamp(2.5rem,4.9dvh,3.9rem);
+  --feed-height:clamp(10rem,17.5dvh,14.45rem);
   color:var(--ink); display:block; width:100%; max-width:none; padding:0; min-width:0;
   font-size:1rem; font-variant-numeric:tabular-nums;
 }
@@ -8,42 +12,42 @@
 .ndl-overview button:where(.ov-health,.ov-metric,.ov-log,.ov-link) { color:inherit; border:none; background:none; padding:0; text-align:left }
 .ndl-overview :is(a,button,select):focus-visible { outline:3px solid var(--accent);outline-offset:3px }
 .ndl-overview :is(h1,h2,dl,dd) {margin:0; color:inherit;line-height:1.2}
-.ndl-overview h1 {font-size:2.15rem; font-weight:660; letter-spacing:-.04em}
-.ndl-overview h2 {font-size:1.38rem; font-weight:620; letter-spacing:-.028em}
+.ndl-overview h1 {font-size:clamp(1.65rem,min(2vw,3dvh),2.15rem); font-weight:660; letter-spacing:-.04em}
+.ndl-overview h2 {font-size:clamp(1.15rem,2dvh,1.38rem); font-weight:620; letter-spacing:-.028em}
 .ndl-overview small,.ndl-overview .ov-count,.ndl-overview .ov-note {font-size:.88rem;color:var(--faint);line-height:1.45}
 .ov-header,.ov-section-title,.ov-host,.ov-label,.ov-pool-name,.ov-state,.ov-node,.ov-pool small,.ov-check {display:flex;align-items:center;gap:.7rem}
 .ov-header,.ov-section-title {justify-content:space-between;flex-wrap:wrap}
-.ov-header {margin-bottom:1.05rem}
+.ov-header {margin-bottom:var(--section-gap)}
 .ov-header div>span {display:block;color:var(--faint);margin-top:.45rem;font-size:1rem}
 .ndl-overview .ov-node {color:var(--ink);border:1px solid var(--line-strong);background:var(--bg-elevated);border-radius:.7rem;padding:.68rem 1rem}
-.ov-section-title {margin:0 0 1rem}
+.ov-section-title {margin:0 0 var(--section-gap)}
 .ov-section-title .ov-count {margin-right:auto}
 .ndl-overview .ov-link {color:var(--accent-text); font-size:.92rem;font-weight:550;display:inline-block}
 .ndl-overview .ov-link:hover {text-decoration:underline}
 .ov-system,.ov-pools,.ov-workloads,.ov-content,.ov-side,.ov-inventory {display:grid; gap:var(--gap); min-width:0}
-.ov-system {grid-template-columns:1.24fr repeat(4,minmax(0,1fr))}
+.ov-system {grid-template-columns:minmax(0,1.24fr) repeat(4,minmax(0,1fr))}
 .ndl-overview :is(.ov-system>button,.ov-pool,.ov-workload,.ov-inspect,.ov-recent) {
   border:1px solid var(--rule); border-radius:var(--radius-lg); background:var(--paper); color:var(--ink); min-width:0;
 }
-.ndl-overview .ov-system > button {min-height:12rem; position:relative; overflow:hidden; padding:1.25rem; display:flex;flex-direction:column; align-items:flex-start;gap:.38rem}
+.ndl-overview .ov-system > button {min-height:clamp(9.5rem,16.5dvh,12rem); position:relative; overflow:hidden; padding:var(--pad); display:flex;flex-direction:column; align-items:flex-start;gap:.38rem}
 .ndl-overview .ov-system > button[aria-pressed=true]:not(.ov-health) {border-color:var(--accent);background:var(--selection);box-shadow:0 0 0 1px var(--accent)}
 .ndl-overview .ov-system>.ov-health {background:linear-gradient(127deg,oklch(.42 .14 var(--accent-h)),oklch(.32 .1 var(--accent-h)) 75%);border-color:#7350b7;isolation:isolate;--ink:white;color:white}
 .ov-label {font-size:1rem;font-weight:570; color:var(--ink)}
 .ov-label svg {color:var(--series,#cbafff)}
 .ov-system strong {font-size:clamp(1.3rem,1.64vw,2rem);line-height:1.13;margin-top:.35rem;letter-spacing:-.04em;font-weight:620}
-.ov-health strong {max-width:58%;font-size:1.6rem;line-height:1.15;text-wrap:balance}
+.ov-health strong {max-width:58%;font-size:clamp(1.2rem,1.35vw,1.6rem);line-height:1.15;text-wrap:balance}
 .ndl-overview .ov-health small {margin-top:auto;color:#e2d8fd;display:flex;gap:.45rem;align-items:center}
-.ov-rack {position:absolute;width:49%;right:-2%;bottom:12%;z-index:-1}
+.ov-rack {position:absolute;width:47%;height:85%;right:0;bottom:10%;z-index:-1}
 .ov-cpu {--series:#be9aff}.ov-net {--series:#5cdac9}.ov-disk {--series:#ffb475}.ov-mem {--series:#80b6ff}
-.ov-trend {position:absolute;bottom:0;left:0;width:100%;height:3.9rem;color:var(--series)}
+.ov-trend {position:absolute;bottom:0;left:0;width:100%;height:var(--trend-height);color:var(--series)}
 .ov-segments {display:flex;gap:3px; width:100%;margin-top:auto;height:2.5rem}
 .ov-segments i {flex:1;background:var(--line);border-radius:3px}
 .ov-segments .lit {background:var(--series)}
-.ov-content {grid-template-columns:minmax(0,2.14fr) minmax(23rem,1fr);margin-top:1.6rem;align-items:start}
+.ov-content {grid-template-columns:minmax(0,2.14fr) minmax(23rem,1fr);margin-top:var(--gap);align-items:start}
 .ov-inventory,.ov-side {align-content:start}
-.ov-inventory {gap:1.45rem}
+.ov-inventory {gap:var(--gap)}
 .ov-pools {grid-template-columns:repeat(auto-fit,minmax(min(17rem,100%),1fr))}
-.ov-pool {display:grid; gap:.9rem;padding:1.3rem}
+.ov-pool {display:grid; gap:clamp(.4rem,.75dvh,.9rem);padding:var(--pad)}
 .ov-pool-name {font-size:1.1rem;overflow-wrap:anywhere}
 .ov-pool-name svg {color:var(--lilac);flex:none}
 .ov-pool-name small {margin-left:auto;text-transform:uppercase;font-size:.75rem;letter-spacing:.06em}
@@ -56,43 +60,51 @@
 .ov-note {margin-top:.7rem}
 .ov-dot {flex:none;display:inline-block;width:.52rem;height:.52rem;border-radius:50%;background:#50e1a9}
 .ov-dot.off {background:#9591ae}.ov-dot.warn {background:#ffb65c}
-.ov-workloads {grid-template-columns:repeat(2,minmax(0,1fr));gap:.73rem}
-.ov-workload,.ov-log {display:flex;align-items:center;gap:1rem;overflow-wrap:anywhere;padding:.78rem 1.18rem}
+.ov-workloads {grid-template-columns:repeat(auto-fit,minmax(min(100%,26rem),1fr));gap:clamp(.45rem,.8dvh,.73rem)}
+.ov-workload,.ov-log {display:flex;align-items:center;gap:1rem;overflow-wrap:anywhere;padding:clamp(.38rem,.65dvh,.78rem) var(--pad)}
+.ov-workload > span:nth-child(2) {min-width:0}
 .ov-workload b,.ov-log b {font-weight:570;display:block}
 .ov-workload small,.ov-log small {display:block;margin-top:.24rem}
-.ov-device,.ov-bullet {display:grid;place-items:center;flex:none;width:3rem;height:3rem;color:#c1a2ff;border-radius:.8rem;background:#392e54}
+.ov-device,.ov-bullet {display:grid;place-items:center;flex:none;width:clamp(2.4rem,4.3dvh,3rem);aspect-ratio:1;color:#c1a2ff;border-radius:.8rem;background:#392e54}
 .ov-device.vm {background:#223e51;color:#80d0ff}
-.ov-state {margin-left:auto;gap:.45rem;color:var(--faint);font-size:.86rem;text-transform:capitalize}
+.ov-state {white-space:nowrap;margin-left:auto;gap:.45rem;color:var(--faint);font-size:.86rem;text-transform:capitalize}
 .ov-inventory button.ov-link {margin-top:1rem}
-.ov-recent,.ov-inspect {padding:1.2rem}
+.ov-recent,.ov-inspect {padding:var(--pad)}
 .ov-inspect dl {display:flex;flex-wrap:wrap;justify-content:space-between;gap:.5rem;padding-top:1rem;border-top:1px solid var(--rule)}
 .ov-inspect dt {color:var(--faint);font-size:.86rem}
 .ov-inspect dd {font-weight:580;margin-top:.3rem;font-size:1.12rem}
 .ov-check {padding:.5rem 0;font-size:.92rem;color:var(--ink)}
 .ov-check span:not(.visually-hidden) {margin-left:auto;color:var(--faint)}
 .ov-inspect h2 {margin-bottom:.3rem}
-.ov-filters {display:flex;gap:.65rem;margin:1rem 0 .25rem}
+.ov-filters {display:flex;gap:.65rem;margin:var(--section-gap) 0 .25rem}
 .ov-filters select.field-input {width:auto;flex:1;min-width:0;font-size:.9rem;background-color:var(--bg-subtle);color:var(--ink);border-color:var(--line-strong)}
-.ndl-overview .ov-log {width:100%;border-bottom:1px solid var(--rule);padding:.63rem 0;gap:.8rem;font-size:.94rem}
+.ndl-overview .ov-log {width:100%;border-bottom:1px solid var(--rule);padding:clamp(.35rem,.6dvh,.63rem) 0;gap:.8rem;font-size:.94rem}
 .ov-bullet {width:2.15rem;height:2.15rem;border-radius:50%}
 .ov-log time {margin-left:auto;font-size:.82rem;color:var(--faint);white-space:nowrap}
 .ov-bullet.failed {background:#5e293c;color:#ffb4c2}
-.ov-feed {max-height:14.45rem;overflow:auto;scrollbar-width:thin;scrollbar-color:#514765 transparent}
+.ov-feed {max-height:var(--feed-height);overflow:auto;scrollbar-width:thin;scrollbar-color:#514765 transparent}
 .ov-recent > .ov-link {margin-top:1rem}
 .ndl-overview :is(.ov-system>button,.ov-pool,.ov-workload,.ov-node):hover {border-color:var(--accent)}
 .ndl-overview :is(.ov-log,.ov-check):hover {color:var(--accent-text)}
 @media(max-width:1550px) {
   .ov-content {grid-template-columns:minmax(0,1.8fr) minmax(21rem,1fr)}
-  .ov-workload {flex-wrap:wrap;gap:.55rem}
+  .ov-workloads {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ov-workload {gap:.55rem}
   .ov-workload small {font-size:.77rem}
   .ov-pools {grid-template-columns:repeat(auto-fit,minmax(min(13rem,100%),1fr))}
-  .ov-pool {padding:1rem}
-  .ov-rack {width:40%;bottom:27%}
+  .ov-pool {padding:min(var(--pad),1rem)}
+  .ov-rack {width:40%;height:65%;bottom:23%}
 }
 @media(max-width:1260px) {
   .ov-content {grid-template-columns:1fr}
-  .ov-system {grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr))}
+  .ov-system {grid-template-columns:repeat(4,minmax(0,1fr))}
+  .ov-health {grid-column:1/-1}
+  .ndl-overview .ov-system > .ov-health {min-height:8rem}
+  .ov-rack {width:35%;height:90%;bottom:5%}
   .ov-side {grid-template-columns:repeat(auto-fit,minmax(min(22rem,100%),1fr))}
+}
+@media(max-width:1100px) {
+  .ov-system {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:760px) {
   .ov-workloads,.ov-side,.ov-content {grid-template-columns:minmax(0,1fr)}
@@ -105,19 +117,39 @@
 .ndl-overview .segmented button {padding:.4rem .74rem;text-align:center;font-size:.85rem;color:var(--faint)}
 .ndl-overview .segmented button[aria-pressed=true] {background:var(--pill-active);color:var(--ink)}
 .ndl-overview .segmented {background:var(--bg-surface);border-color:var(--rule)}
-.ndl-overview .ov-system > .ov-metric:has(.ov-trend) {padding-bottom:4.2rem}
+.ndl-overview .ov-system > .ov-metric:has(.ov-trend) {padding-bottom:calc(var(--trend-height) + .3rem)}
 .ov-system :is(.ov-disk,.ov-net) strong {font-size:clamp(1.12rem,1.33vw,1.72rem)}
 .ov-recent .ov-section-title {margin-bottom:.85rem}
 .ov-feed:focus-visible {outline:2px solid var(--lilac)}
 .ndl-overview .ov-feed button:focus-visible {outline-offset:-3px}
 @media(max-width:600px) {
   .ov-system {grid-template-columns:minmax(0,1fr)}
-  .ov-rack {width:9rem;bottom:10%}
+  .ov-rack {width:min(42%,9rem);height:75%;bottom:18%}
   .ov-inspect,.ov-recent {padding:1rem}
   .ndl-overview .segmented button {padding:.42rem .56rem}
 }
 @media(min-width:1261px) {
-  .ndl-overview .ov-log {min-height:calc(14.45rem / 3);box-sizing:border-box}
+  .ndl-overview .ov-log {min-height:calc(var(--feed-height) / 3);box-sizing:border-box}
 }
 
 .ndl-overview .ov-health[aria-pressed=true] {box-shadow:0 0 0 2px var(--accent)}
+
+/* Short desktop windows retain full-size controls and a scrollable feed. */
+@media (min-width:1261px) and (max-height:850px) {
+  .shell .ndl-overview {
+    --feed-height:8rem;
+    --pad:.7rem;
+    --section-gap:.45rem;
+    --gap:.65rem;
+  }
+  .ndl-overview .ov-system > button {gap:.22rem;min-height:9rem}
+  .ov-pool {gap:.3rem}
+  .ov-device {width:2.15rem}
+  .ov-workload {padding:.3rem .65rem}
+  .ov-inspect dl {padding-top:.5rem}
+  .ov-inventory button.ov-link {margin-top:.5rem}
+}
+@media (max-width:480px) {
+  .ov-workload {flex-wrap:wrap}
+  .ov-header,.ov-pool-name {overflow-wrap:anywhere}
+}

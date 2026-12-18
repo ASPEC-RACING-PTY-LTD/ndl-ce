@@ -258,10 +258,12 @@ textarea {
 
 /* Screen-size scaling ------------------------------------------------------ */
 
-/* Text and spacing grow with the screen, so a 49" display does not show a
-   narrow strip of content beside the sidebar. */
-html {
-  font-size: clamp(16px, calc(11.5px + 0.24vw), 22px);
+/* Limit desktop scaling by the shorter axis. Relative bounds respect the
+   browser's default text size. Touch layouts keep the browser default. */
+@media (min-width: 64em) {
+  html {
+    font-size: clamp(93.75%, 50% + min(0.41vw, 0.7dvh), 112.5%);
+  }
 }
 
 body {
