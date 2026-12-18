@@ -26,14 +26,6 @@
     }
   }
 
-  /* A soft accent glow at the top of the work area. */
-  .shell-main {
-    background:
-      radial-gradient(80rem 22rem at 12% -6rem, oklch(0.7 calc(var(--accent-c) * 0.9) var(--accent-h) / 0.1), transparent 70%),
-      radial-gradient(60rem 22rem at 88% -8rem, oklch(0.7 0.14 250 / 0.12), transparent 70%),
-      var(--bg-canvas);
-  }
-
   /* Panels, strips and tables: rounded, lifted, with a faint top sheen. */
   :is(.panel, .sys-card, .table-wrap, .summary-grid, .status-strip, .admin-stats, .scope-grid, .monitor-panel, .empty-panel, .dk-table-wrap) {
     border-radius: var(--radius-lg);
@@ -71,7 +63,7 @@
     top: 0;
     height: 2px;
     border-radius: 0 0 2px 2px;
-    background: linear-gradient(90deg, var(--accent), oklch(0.76 0.11 243));
+    background: linear-gradient(90deg, var(--accent), var(--accent-text));
     opacity: 0;
     transition: opacity var(--ease);
   }
@@ -106,7 +98,7 @@
     bottom: 0.18em;
     width: 3px;
     border-radius: 2px;
-    background: linear-gradient(180deg, var(--accent), oklch(0.76 0.11 243));
+    background: linear-gradient(180deg, var(--accent), var(--accent-text));
   }
 
   /* Buttons: primary gets a lit gradient and a soft glow on hover. */
@@ -242,12 +234,6 @@
 
   .health-item {
     border-radius: var(--radius);
-  }
-
-  /* Tabs: the current one carries a gradient underline. */
-  .page-nav-link[aria-current="page"]::after,
-  .page-nav-sub-link[aria-current="page"]::after {
-    background: linear-gradient(90deg, var(--accent), oklch(0.76 0.11 243));
   }
 
   /* Pop-ups: rounder, deeper. */

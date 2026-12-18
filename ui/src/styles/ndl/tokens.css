@@ -12,22 +12,22 @@
     --n-c: calc(0.006 * var(--ndl-tint));
     --n-h: var(--ndl-hue);
 
-    --bg-chrome: oklch(0.163 var(--n-c) var(--n-h));
-    --bg-canvas: oklch(0.183 var(--n-c) var(--n-h));
-    --bg-surface: oklch(0.205 var(--n-c) var(--n-h));
-    --bg-subtle: oklch(0.194 var(--n-c) var(--n-h));
-    --bg-elevated: oklch(0.232 var(--n-c) var(--n-h));
-    --bg-hover: oklch(0.252 var(--n-c) var(--n-h));
-    --bg-active: oklch(0.285 var(--n-c) var(--n-h));
-    --bg-inset: oklch(0.158 var(--n-c) var(--n-h));
+    --bg-chrome: oklch(0.21 var(--n-c) var(--n-h));
+    --bg-canvas: oklch(0.175 var(--n-c) var(--n-h));
+    --bg-surface: oklch(0.245 var(--n-c) var(--n-h));
+    --bg-subtle: oklch(0.222 var(--n-c) var(--n-h));
+    --bg-elevated: oklch(0.285 var(--n-c) var(--n-h));
+    --bg-hover: oklch(0.303 var(--n-c) var(--n-h));
+    --bg-active: oklch(0.34 var(--n-c) var(--n-h));
+    --bg-inset: oklch(0.163 var(--n-c) var(--n-h));
 
-    --line: oklch(0.292 calc(var(--n-c) * 1.3) var(--n-h));
-    --line-soft: oklch(0.245 calc(var(--n-c) * 1.2) var(--n-h));
-    --line-strong: oklch(0.37 calc(var(--n-c) * 1.4) var(--n-h));
+    --line: oklch(0.335 calc(var(--n-c) * 1.3) var(--n-h));
+    --line-soft: oklch(0.31 calc(var(--n-c) * 1.2) var(--n-h));
+    --line-strong: oklch(0.437 calc(var(--n-c) * 1.4) var(--n-h));
 
-    --fg-primary: oklch(0.948 calc(var(--n-c) * 0.6) var(--n-h));
-    --fg-secondary: oklch(0.775 calc(var(--n-c) * 1.2) var(--n-h));
-    --fg-tertiary: oklch(0.62 calc(var(--n-c) * 1.4) var(--n-h));
+    --fg-primary: oklch(0.97 calc(var(--n-c) * 0.6) var(--n-h));
+    --fg-secondary: oklch(0.83 calc(var(--n-c) * 1.2) var(--n-h));
+    --fg-tertiary: oklch(0.754 calc(var(--n-c) * 1.4) var(--n-h));
     --fg-disabled: oklch(0.48 calc(var(--n-c) * 1.4) var(--n-h));
 
     --accent: oklch(0.81 calc(var(--accent-c) * 0.86) var(--accent-h));

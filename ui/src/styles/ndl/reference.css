@@ -1,8 +1,4 @@
-/*
- * Reference look: deep navy surfaces, violet and cyan highlights, larger
- * type and roomier cards. Loaded after flair.css so it has the last word on
- * paint and sizing; Terminal and Files keep their own layout.
- */
+/* Shared application surfaces, navigation and content hierarchy. */
 @scope (:root) {
   :scope {
     --fs-xs: 0.75rem;
@@ -18,65 +14,18 @@
     --header-h: 3.25rem;
     --sidebar-w: 15.25rem;
     --gutter: 1.5rem;
-    --radius: 8px;
+    --radius: 10px;
     --radius-sm: 6px;
-    --radius-lg: 12px;
+    --radius-lg: 16px;
     --viz-cyan: oklch(0.84 0.14 200);
     --viz-violet: oklch(0.66 0.2 288);
     --viz-blue: oklch(0.7 0.15 255);
     --viz-green: oklch(0.8 0.17 155);
-    --card-line: oklch(0.31 0.06 275 / 0.75);
-    --card-bg: linear-gradient(180deg, oklch(0.215 0.035 268), oklch(0.195 0.03 265));
-    --pill-active: oklch(0.33 0.1 280);
-  }
-
-  /* Dark surfaces: navy rather than grey. Light mode keeps its own tokens. */
-  :scope[data-mode="dark"] {
-    --bg-chrome: oklch(0.155 0.025 275);
-    --bg-canvas: oklch(0.165 0.03 262);
-    --bg-surface: oklch(0.205 0.035 264);
-    --bg-subtle: oklch(0.185 0.03 264);
-    --bg-elevated: oklch(0.235 0.04 266);
-    --bg-hover: oklch(0.255 0.045 270);
-    --bg-active: oklch(0.29 0.05 272);
-    --bg-inset: oklch(0.15 0.025 265);
-    --line: oklch(0.3 0.045 272);
-    --line-soft: oklch(0.255 0.04 270);
-    --line-strong: oklch(0.38 0.05 272);
-    --fg-secondary: oklch(0.8 0.025 268);
-    --fg-tertiary: oklch(0.66 0.03 268);
-  }
-
-  @media (prefers-color-scheme: dark) {
-    :scope:not([data-mode="light"]) {
-      --bg-chrome: oklch(0.155 0.025 275);
-      --bg-canvas: oklch(0.165 0.03 262);
-      --bg-surface: oklch(0.205 0.035 264);
-      --bg-subtle: oklch(0.185 0.03 264);
-      --bg-elevated: oklch(0.235 0.04 266);
-      --bg-hover: oklch(0.255 0.045 270);
-      --bg-active: oklch(0.29 0.05 272);
-      --bg-inset: oklch(0.15 0.025 265);
-      --line: oklch(0.3 0.045 272);
-      --line-soft: oklch(0.255 0.04 270);
-      --line-strong: oklch(0.38 0.05 272);
-      --fg-secondary: oklch(0.8 0.025 268);
-      --fg-tertiary: oklch(0.66 0.03 268);
-    }
-  }
-
-  @media (prefers-color-scheme: light) {
-    :scope:not([data-mode="dark"]) {
-      --card-bg: var(--bg-surface);
-      --card-line: var(--line);
-      --pill-active: oklch(0.9 0.06 280);
-    }
-  }
-
-  :scope[data-mode="light"] {
-    --card-bg: var(--bg-surface);
     --card-line: var(--line);
-    --pill-active: oklch(0.9 0.06 280);
+    --card-bg: var(--bg-surface);
+    --bar-bg: color-mix(in oklch, var(--bg-chrome), var(--accent) 7%);
+    --pill-active: light-dark(var(--accent-soft), oklch(0.42 calc(var(--accent-c) * 0.64) var(--accent-h)));
+    --selection: color-mix(in oklch, var(--bg-surface), var(--accent) 10%);
   }
 
   body {
@@ -84,11 +33,18 @@
   }
 
   /* ---------- Shell ---------- */
-  .shell-main {
-    background:
-      radial-gradient(70rem 18rem at 60% -9rem, oklch(0.55 0.2 285 / 0.16), transparent 70%),
-      radial-gradient(40rem 16rem at 95% -6rem, oklch(0.6 0.16 245 / 0.14), transparent 70%),
-      var(--bg-canvas);
+  .sidebar-brand {
+    background: var(--bar-bg);
+  }
+
+  @media (min-width: 1024px) {
+    :scope:not([data-density]) {
+      --gutter: clamp(1.5rem, 2.2vw, 3.5rem);
+    }
+    :scope:not([data-density]) .nav-link {
+      min-height: 2.45rem;
+      font-size: var(--fs-md);
+    }
   }
 
   .sidebar {
@@ -164,7 +120,7 @@
   .shell-header {
     padding: 0 var(--space-4) 0 var(--gutter);
     border-bottom: 1px solid var(--line-soft);
-    background: color-mix(in oklch, var(--bg-chrome) 88%, transparent);
+    background: var(--bar-bg);
   }
 
   .global-search {
@@ -210,9 +166,9 @@
 
   .page-header:not(.is-section) .page-title,
   .page > .page-header .page-title {
-    font-size: 1.875rem;
+    font-size: clamp(1.65rem, 2vw, 2.15rem);
     font-weight: 700;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.04em;
     line-height: 1.2;
   }
 
@@ -228,57 +184,60 @@
     border-bottom: 0;
   }
 
-  /* Cards everywhere share the navy panel look. */
-  :is(.panel, .sys-card, .monitor-panel, .empty-panel) {
+  :is(.panel, .sys-card, .monitor-panel, .empty-panel, .gs-widget, .auth-panel, .dialog-panel) {
     border: 1px solid var(--card-line);
     border-radius: var(--radius-lg);
     background: var(--card-bg);
-    box-shadow: 0 1px 0 oklch(1 0 0 / 0.03) inset, 0 10px 30px -18px oklch(0 0 0 / 0.7);
   }
 
-  :is(.table-wrap, .dk-table-wrap) {
+  :is(.table-wrap, .dk-table-wrap, .summary-grid, .status-strip, .scope-grid, .admin-stats) {
     border-color: var(--card-line);
-    border-radius: var(--radius);
+    border-radius: var(--radius-lg);
+    background: var(--card-bg);
   }
 
-  .table th {
+  :is(.table-wrap, .dk-table-wrap) table thead th {
+    background: var(--bg-subtle);
+    color: var(--fg-tertiary);
     font-size: var(--fs-xs);
+    letter-spacing: 0.04em;
   }
 
   .table td {
     font-size: var(--fs-sm);
+    font-variant-numeric: tabular-nums;
   }
 
-  .btn-primary {
-    background: linear-gradient(180deg, oklch(0.62 0.2 285), oklch(0.54 0.21 283));
-    color: oklch(0.99 0 0);
+  :is(.table-wrap, .dk-table-wrap) tbody tr:hover > td {
+    background-color: var(--accent-soft);
   }
 
-  .btn-primary:not(:disabled):hover {
-    background: linear-gradient(180deg, oklch(0.67 0.2 285), oklch(0.58 0.21 283));
+  .page-nav-link, .page-nav-sub-link {
+    border-radius: var(--radius);
   }
 
-  /* ---------- Dashboard ---------- */
-  .dash-host {
-    position: relative;
-    display: grid;
-    gap: var(--space-4);
+  :is(.page-nav-link, .page-nav-sub-link):is([aria-current="page"], .is-active),
+  .segmented :is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"], .is-active) {
+    background: var(--pill-active);
+    color: var(--fg-primary);
+    box-shadow: none;
   }
 
-  .dash-host-toggle {
-    position: absolute;
-    top: 0.6rem;
-    right: 0.6rem;
-    z-index: 2;
-    gap: 0.15rem;
-    width: auto;
-    padding: 0 0.4rem;
+  :is(.page-nav-link, .page-nav-sub-link):is([aria-current="page"], .is-active)::after {
+    display: none;
   }
 
-  .dash-host-toggle[aria-expanded="true"] {
-    color: var(--accent-text);
+  .auth-screen {
+    background: radial-gradient(ellipse at top, var(--bar-bg), var(--bg-canvas) 70%);
   }
 
+  :is(.menu-panel, .global-search-drop, .notif-panel, .health-panel) {
+    background: var(--bg-elevated);
+    border-color: var(--line-strong);
+    border-radius: var(--radius-lg);
+  }
+
+  /* Node metrics and shared status components. */
   .dash-kpis,
   .node-kpis {
     display: grid;

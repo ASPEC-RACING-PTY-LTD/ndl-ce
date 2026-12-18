@@ -7,32 +7,63 @@ import { ErrorState } from "../components/EmptyState";
 import { MONITOR_RANGES, hostNow, hostTiles, type MonitorRange } from "../components/HostMonitor";
 import { Icon } from "../components/Icon";
 import { Link } from "../components/Link";
-import { PageHeader } from "../components/PageHeader";
 import { formatBytes, formatRelative, formatWhen } from "../format";
 import { useScopes } from "../health/attention";
 import { TONE_LABEL } from "../health/model";
 import { eventHeadline, humanTaskMessage, taskIntentTitle } from "../humanize";
 import { useQuery } from "../query";
 import { Segmented } from "../ui/Segmented";
-import { KpiTile } from "../ui/KpiTile";
+
 
 type Activity =
   | { kind: "event"; id: string; when: string; event: EventItem }
   | { kind: "task"; id: string; when: string; task: TaskItem };
 
-const DETAILS_KEY = "ndl.dashboard.host-details";
+function Rack() {
+  return (
+    <svg className="ov-rack" viewBox="0 0 188 170" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="ov-top" x2="1" y2="1">
+          <stop stopColor="#e9e0ff" /><stop offset="1" stopColor="#8b67fa" />
+        </linearGradient>
+        <linearGradient id="ov-face">
+          <stop stopColor="#7950d8"/><stop offset="1" stopColor="#48247f"/>
+        </linearGradient>
+      </defs>
+      {[0,1,2].map(i => <path key={i} d="M2 112 94 67 186 112 94 157Z" transform={`translate(0 ${i*7})`} stroke="#b699ff" opacity={0.4-i*.1} />)}
+      {[2,1,0].map(i => (
+        <g key={i} transform={`translate(0 ${i*28})`}>
+          <path d="M28 38 94 6 160 38 94 71Z" fill="url(#ov-top)" stroke="#d5c2ff"/>
+          <path d="M28 38 94 71V92L28 59Z" fill="url(#ov-face)" stroke="#bb9cff"/>
+          <path d="M94 71 160 38V59L94 92Z" fill="#372163" stroke="#a782fa"/>
+          <path d="M37 53 65 67" stroke="#312052" strokeWidth="5" strokeLinecap="round"/>
+          <path d="M37 53 55 62" stroke="#64f8d3" strokeWidth="2.8" strokeLinecap="round"/>
+          <circle cx="82" cy="75" r="2.6" fill="#d8ccff"/>
+          {[0,1,2,3,4,5].map(k=><path key={k} d={`M${118+k*5} ${65-k*2.5}v8`} stroke="#9372ea" strokeWidth="2.4"/>)}
+        </g>
+      ))}
+      <path d="m71 38 23-11 23 11-23 11Z" stroke="#6847bf" strokeWidth="3"/>
+    </svg>
+  );
+}
+
+function Trend({ points, id }: {points?: number[]; id: string}) {
+  if (!points || points.length < 2) return null;
+  const peak = Math.max(0.00001, ...points);
+  const line = points.map((v, i) => `${i * 300 / (points.length-1)},${61-55*v/peak}`).join(" ");
+  return <svg className="ov-trend" viewBox="0 0 300 64" preserveAspectRatio="none" aria-hidden="true">
+    <defs><linearGradient id={`ov-${id}`} x2="0" y2="1"><stop stopColor="currentColor" stopOpacity=".4" /><stop offset="1" stopColor="currentColor" stopOpacity=".02" /></linearGradient></defs>
+    <polygon points={`0,64 ${line} 300,64`} fill={`url(#ov-${id})`} />
+    <polyline points={line} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+  </svg>;
+}
 
 export function DashboardPage() {
   const s = useScopes();
   const { scopes, servicesLoading, node, nodesLoaded, pools, poolsLoaded, workloadsQ, workloadsLoaded, tasksQ } = s;
   const [range, setRange] = useState<MonitorRange>("60");
-  const [details, setDetails] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(DETAILS_KEY) === "1";
-    } catch {
-      return false;
-    }
-  });
+  const [selected, select] = useState(0);
+  const [showAll, setShowAll] = useState(false);
   const minutes = Number(range);
   // One read feeds the summary and the charts, so both show the same figures.
   const metricsQ = useQuery(
@@ -55,7 +86,7 @@ export function DashboardPage() {
     stopped: wlItems.filter((w) => w.status === "stopped").length,
     other: wlItems.filter((w) => w.status !== "running" && w.status !== "stopped").length,
   };
-  const tiles = hostTiles(metrics, range, node?.memory_bytes, metricsQ.loading, 120);
+  const tiles = hostTiles(metrics, range, node?.memory_bytes, metricsQ.loading, 136);
   const usableBytes = pools.reduce((sum, p) => sum + (p.usable_bytes ?? 0), 0);
   const physicalUsedBytes = pools.reduce((sum, p) => {
     if (p.physical_used_bytes != null) {
@@ -81,214 +112,109 @@ export function DashboardPage() {
     .slice(0, 8);
   const host = hostNow(metrics, node?.memory_bytes);
   const memPct = host.mem != null && host.memTotal ? host.mem / host.memTotal : undefined;
-  const memText = host.mem != null && host.memTotal ? `${formatBytes(host.mem)} / ${formatBytes(host.memTotal)} (${Math.round((memPct ?? 0) * 100)}%)` : undefined;
+  const checking = !scopes.length || !node || !workloadsLoaded || servicesLoading || scopes.some(x => x.tone === "unknown");
+  const health = troubled ? "Needs attention" : checking ? "Checking" : "All systems normal";
+  const current = tiles[selected] ?? tiles[0];
+  const labels = ["Processor", "Memory", "Network", "Disk I/O"];
   const poolTotal = physicalUsedBytes + usableBytes;
-  const poolPct = pools.length && poolTotal > 0 ? physicalUsedBytes / poolTotal : undefined;
-  const healthCols = [scopes.slice(0, Math.ceil(scopes.length / 2)), scopes.slice(Math.ceil(scopes.length / 2))];
-
-  function toggleDetails() {
-    setDetails((v) => {
-      try {
-        localStorage.setItem(DETAILS_KEY, v ? "0" : "1");
-      } catch {
-        // Storage is unavailable; the choice lasts until reload.
-      }
-      return !v;
-    });
-  }
+  const totalsKnown = pools.every(p => p.usable_bytes != null && (p.physical_used_bytes != null || p.total_bytes != null));
+  const visible = showAll ? wlItems : wlItems.slice(0, 8);
 
   return (
-    <section className="page dash" aria-labelledby="dashboard-heading">
-      <PageHeader id="dashboard-heading" title="Dashboard" kicker={node ? `${node.name} · ${node.host_os || "host OS not reported"}${node.cpu_model ? ` · ${node.cpu_model}` : ""}` : "Infrastructure overview and system health"} />
+    <section className="page ndl-overview" aria-labelledby="dashboard-heading">
+      <header className="ov-header">
+        <div><h1 id="dashboard-heading">Dashboard</h1>
+          <span>{node ? [node.name, node.host_os, node.cpu_model].filter(Boolean).join("  ·  ") : "Infrastructure overview"}</span>
+        </div>
+        {node && <Link className="ov-node" href="/node"><Icon name="node" size={18} /> {node.name} <Icon name="expand" size={15} /></Link>}
+      </header>
       {error ? <ErrorState>{error}</ErrorState> : null}
       <CodeholdPendingBanner />
-
-      <section className={details ? "dash-host is-open" : "dash-host"} aria-label="Host summary">
-        {node ? (
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm btn-icon dash-host-toggle"
-            aria-expanded={details}
-            aria-controls="dash-host-activity"
-            aria-label={details ? "Hide host activity" : "Show host activity"}
-            title={details ? "Hide host activity" : "Show host activity"}
-            onClick={toggleDetails}
-          >
-            <Icon name="activity" size={14} />
-            <span className={details ? "dash-host-chev is-open" : "dash-host-chev"}>
-              <Icon name="chevron-down" size={14} />
-            </span>
+      {!node && nodesLoaded && <p>No local node has reported inventory yet.</p>}
+      <div className="ov-section-title">
+        <h2>System</h2>
+        <Segmented<MonitorRange> ariaLabel="Time range" value={range} onChange={setRange} options={MONITOR_RANGES.map((r) => ({ id: r.id, label: r.label }))} />
+      </div>
+      <div className="ov-system">
+        <button className="ov-health" type="button" aria-pressed={selected === -1} onClick={() => select(-1)}>
+          <span className="ov-label"><Icon name="shield" size={20} /> Health</span>
+          <strong>{health}</strong>
+          <small><i className={troubled || checking ? "ov-dot warn" : "ov-dot"}/>{scopes.filter(x => x.tone === "ok").length} of {scopes.length} checks passing</small>
+          <Rack />
+        </button>
+        {tiles.map((t,i) => (
+          <button key={t.id} type="button" className={`ov-metric ov-${t.id}`} onClick={() => select(i)} aria-pressed={selected === i}>
+            <span className="ov-label"><Icon name={i === 0 ? "cpu" : t.icon} size={20} /> {labels[i]}{t.id === "disk" && <span className="visually-hidden"> write speed</span>}</span>
+            <strong>{i === 1 ? (memPct != null ? `${Math.round(memPct * 100)}%` : "–") : t.value.replace(/^W /, "↑ ")}</strong>
+            <small>{i === 0 && node?.cpu_cores ? `${node.cpu_cores} cores · ${node.cpu_threads ?? "?"} threads` :
+              i === 1 && host.mem != null && host.memTotal ? `${formatBytes(host.mem)} of ${formatBytes(host.memTotal)}` : t.meta.replace(/^R /, "↓ ")}</small>
+            {i === 1 && memPct != null ? <span className="ov-segments" aria-hidden="true">
+              {Array.from({length: 36}, (_,n) => <i key={n} className={n < Math.round(memPct*36) ? "lit" : ""}/>)}
+            </span> : <Trend points={t.spark} id={t.id}/>}
           </button>
-        ) : null}
-        <div className="dash-kpis">
-          <KpiTile
-            className="is-cpu"
-            icon="activity"
-            label="CPU"
-            value={tiles[0].value}
-            meta={node?.cpu_cores ? `${node.cpu_cores} cores · ${node.cpu_threads ?? "?"} threads` : "Host CPU"}
-            spark={tiles[0].spark}
-            sparkMax={tiles[0].sparkMax}
-          />
-          <KpiTile
-            className="is-mem"
-            icon="columns"
-            label="Memory"
-            value={host.mem != null ? `${formatBytes(host.mem)}${host.memTotal ? ` / ${formatBytes(host.memTotal)}` : ""}` : tiles[1].value}
-            meta={memPct != null ? `${Math.round(memPct * 100)}% used` : "Host memory"}
-            bar={memPct}
-          />
-          <KpiTile
-            className="is-storage"
-            icon="database"
-            label="Storage"
-            value={!poolsLoaded ? "Collecting" : pools.length ? `${formatBytes(usableBytes)} free` : "Not reported"}
-            meta={!poolsLoaded ? "Loading storage" : pools.length ? `${formatBytes(physicalUsedBytes)} used · ${formatBytes(provisionedBytes)} provisioned` : "No pool yet"}
-            bar={poolPct}
-          />
-          <KpiTile className="is-gpu" icon="monitor" label="GPU" value={node ? (node.gpu_present ? `${node.gpu_count} detected` : "None detected") : "–"} meta={`${networks.length} guest network${networks.length === 1 ? "" : "s"}`} />
-        </div>
-        {node && details ? (
-          <section id="dash-host-activity" className="panel dash-card dash-activity-panel" aria-labelledby="dash-host-activity-h">
-            <header className="card-head">
-              <span className="card-icon is-violet" aria-hidden="true">
-                <Icon name="activity" size={22} />
-              </span>
-              <div className="card-title">
-                <h2 id="dash-host-activity-h">Host activity</h2>
-                <p>Resource use over time</p>
-              </div>
-              <Segmented<MonitorRange> ariaLabel="Time range" value={range} onChange={setRange} options={MONITOR_RANGES.map((r) => ({ id: r.id, label: r.label }))} />
-            </header>
-            {metricsQ.error && !metrics ? <p className="banner banner-error">Metrics could not be read: {metricsQ.error}</p> : null}
-            <div className="dash-charts">
-              {tiles.map((t) => (
-                <section key={t.id} className="dash-chart" aria-label={t.label}>
-                  <div className="dash-chart-head">
-                    <h3>{t.id === "cpu" ? "CPU utilisation" : t.id === "mem" ? "Memory usage" : t.id === "net" ? "Network throughput" : "Disk I/O"}</h3>
-                    <span className="dash-chart-now">
-                      {t.id === "cpu" ? t.value : t.id === "mem" ? (memText ?? t.value) : (
-                        <>
-                          {t.value} <span className="muted">{t.meta}</span>
-                        </>
-                      )}
-                    </span>
-                  </div>
-                  {t.chart}
-                  <dl className="monitor-stats dash-chart-stats">
-                    {t.stats.map(([k, v]) => (
-                      <div key={k}>
-                        <dt>{k}</dt>
-                        <dd>{v}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </section>
-              ))}
-            </div>
-          </section>
-        ) : null}
-      </section>
-
-      {!node && nodesLoaded ? (
-        <div className="empty-panel">
-          <p className="empty-title">No local node</p>
-          <p>The local node has not reported inventory yet.</p>
-        </div>
-      ) : null}
-
-      <div className="dash-cards">
-        <section className="panel dash-card dash-health" aria-labelledby="dash-health">
-          <header className="card-head">
-            <span className="card-icon is-violet" aria-hidden="true">
-              <Icon name="activity" size={22} />
-            </span>
-            <div className="card-title">
-              <h2 id="dash-health">System health</h2>
-              <p>Service status and operational summary</p>
-            </div>
-            <span className={troubled ? "card-badge is-warn" : "card-badge is-ok"}>
-              {troubled ? `${troubled} need attention` : servicesLoading ? "Checking" : "✓ Healthy"}
-            </span>
-          </header>
-          <div className="health-cols">
-            {healthCols.map((col, i) => (
-              <ul key={i} className="health-list">
-                {col.map((x) => (
-                  <li key={x.id}>
-                    <Link href={x.href} className={`health-row is-${x.tone}`} title={`${TONE_LABEL[x.tone]}${x.detail ? ` · ${x.detail}` : ""}`}>
-                      <span className="health-pip" aria-hidden="true" />
-                      <span className="health-name">{x.label}</span>
-                      <span className="health-value">{x.value}</span>
-                      <span className="visually-hidden">{TONE_LABEL[x.tone]}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+        ))}
+      </div>
+      <div className="ov-content">
+      <div className="ov-inventory">
+        <section aria-labelledby="dash-pools">
+          <div className="ov-section-title">
+            <h2 id="dash-pools">Storage pools</h2>
+            <Link href="/storage" className="ov-link">Manage storage →</Link>
+          </div>
+          <div className="ov-pools">
+            {!poolsLoaded ? <p>Collecting</p> : !pools.length ? <p>No storage pools configured.</p> : pools.map(p => {
+              const used = p.physical_used_bytes ?? (p.total_bytes != null && p.usable_bytes != null ? Math.max(0, p.total_bytes - p.usable_bytes) : undefined);
+              const total = p.total_bytes ?? (used != null && p.usable_bytes != null ? used+p.usable_bytes : undefined);
+              const percent = used != null && total ? Math.min(100, Math.round(100*used/total)) : null;
+              const warn = p.status !== "available" || !!p.warning_text?.length;
+              return <Link key={p.id} className="ov-pool" href="/storage" title={p.warning_text?.join(" · ") || p.status}>
+                <span className="ov-pool-name"><Icon name="storage" size={24}/><b>{p.name}</b><small>{p.backend_type}</small></span>
+                <span className="ov-capacity"><b>{used != null ? formatBytes(used) : "–"}</b> / {total ? formatBytes(total) : "–"}</span>
+                <span className="ov-track"><i style={{width: `${percent ?? 0}%`}}/></span>
+                <small><i className={warn ? "ov-dot warn" : "ov-dot"}/>{warn ? (p.warning_text?.length ? "Warning" : p.status) : "Healthy"}<span>{percent != null ? `${percent}% used` : "Usage unknown"}</span></small>
+              </Link>;
+            })}
+          </div>
+          {poolsLoaded && totalsKnown && pools.length > 0 && <div className="ov-note">{formatBytes(usableBytes)} free of {formatBytes(poolTotal)}{pools.every(p => p.provisioned_bytes != null) && ` · ${formatBytes(provisionedBytes)} provisioned`}</div>}
+        </section>
+        <section aria-labelledby="dash-workloads">
+          <div className="ov-section-title">
+            <h2 id="dash-workloads">Workloads</h2>
+            {workloadsLoaded && <span className="ov-count">{workloadCounts.running} running · {workloadCounts.stopped} stopped{workloadCounts.other ? ` · ${workloadCounts.other} other` : ""}</span>}
+            <Link href="/workloads" className="ov-link">Manage workloads →</Link>
+          </div>
+          <div className="ov-workloads">
+            {!workloadsLoaded ? <p>Collecting</p> : !wlItems.length ? <p>No workloads yet.</p> : visible.map(w => (
+              <Link className="ov-workload" key={w.id} href={`/workloads/${encodeURIComponent(w.id)}`}>
+                <span className={w.kind === "vm" ? "ov-device vm" : "ov-device"}><Icon name={w.kind === "vm" ? "monitor" : "box"} size={24}/></span>
+                <span><b>{w.name}</b><small>{[w.kind === "vm" ? "Virtual machine" : "Container", w.cpus && `${w.cpus} vCPU`, w.memory_bytes && formatBytes(w.memory_bytes)].filter(Boolean).join("  ·  ")}</small></span>
+                <span className="ov-state"><i className={`ov-dot ${w.status === "running" ? "" : w.status === "stopped" ? "off" : "warn"}`}/>{w.status}</span>
+              </Link>
             ))}
           </div>
-        </section>
-        <section className="panel dash-card" aria-labelledby="dash-workloads">
-          <header className="card-head">
-            <span className="card-icon is-blue" aria-hidden="true">
-              <Icon name="workloads" size={22} />
-            </span>
-            <div className="card-title">
-              <h2 id="dash-workloads">Workloads</h2>
-              <p>Compute and service instances</p>
-            </div>
-            <Link href="/workloads" className="card-go" aria-label="Open Workloads">
-              →
-            </Link>
-          </header>
-          <p className="card-figure">{workloadsLoaded ? `${workloadCounts.running} / ${wlItems.length}` : "Collecting"}</p>
-          <p className="card-sub">Running</p>
-          <span className="kpi-bar-track is-cyan">
-            <span className="kpi-bar-fill" style={{ width: `${wlItems.length ? (workloadCounts.running / wlItems.length) * 100 : 0}%` }} />
-          </span>
-          {workloadsLoaded ? (
-            <p className="card-chips">
-              <span className="chip-dot is-ok">{workloadCounts.running} Running</span>
-              <span className="chip-dot is-blue">{workloadCounts.stopped} Stopped</span>
-              {workloadCounts.other ? <span className="chip-dot is-warn">{workloadCounts.other} Other</span> : null}
-            </p>
-          ) : null}
-        </section>
-        <section className="panel dash-card" aria-labelledby="dash-pools">
-          <header className="card-head">
-            <span className="card-icon is-green" aria-hidden="true">
-              <Icon name="database" size={22} />
-            </span>
-            <div className="card-title">
-              <h2 id="dash-pools">Storage pools</h2>
-              <p>Pool usage and capacity</p>
-            </div>
-            <Link href="/storage" className="card-go" aria-label="Open Storage">
-              →
-            </Link>
-          </header>
-          <p className="card-figure">{!poolsLoaded ? "Collecting" : `${pools.length} pool${pools.length === 1 ? "" : "s"}`}</p>
-          <p className="card-sub">{pools.length ? `${formatBytes(physicalUsedBytes)} used · ${formatBytes(usableBytes)} free` : "No pool yet"}</p>
-          {poolPct != null ? (
-            <div className="kpi-bar is-cyan">
-              <span className="kpi-bar-track">
-                <span className="kpi-bar-fill" style={{ width: `${(poolPct * 100).toFixed(1)}%` }} />
-              </span>
-              <span className="kpi-bar-label">{Math.round(poolPct * 100)}%</span>
-            </div>
-          ) : null}
+          {wlItems.length > 8 && <button className="ov-link" aria-expanded={showAll} type="button" onClick={()=>setShowAll(!showAll)}>{showAll ? "Show fewer" : `Show all ${wlItems.length} workloads`}</button>}
         </section>
       </div>
-
-      <section className="panel dash-card dash-activity" aria-labelledby="dash-activity">
-        <header className="card-head">
-          <span className="card-icon is-violet" aria-hidden="true">
-            <Icon name="events" size={22} />
-          </span>
-          <div className="card-title is-inline">
-            <h2 id="dash-activity">Recent activity</h2>
-            <p>Events and tasks (most recent first)</p>
-          </div>
+      <aside className="ov-side" aria-label="System details">
+        <section className="ov-inspect">
+          {selected === -1 ? (
+            <>
+              <h2>System health</h2>
+              {scopes.map(x => <Link className="ov-check" href={x.href} key={x.id} title={x.detail}><i className={`ov-dot ${x.tone === "ok" ? "" : "warn"}`}/>{x.label}<span>{x.value}</span><span className="visually-hidden">{TONE_LABEL[x.tone]}</span></Link>)}
+              <small>{networks.length} guest networks · GPU · {node ? (node.gpu_present ? `${node.gpu_count} detected` : "None detected") : "Not reported"}</small>
+            </>
+          ) : (
+            <>
+              <div className="ov-section-title"><h2>{labels[selected]} activity</h2><Link href="/node" className="ov-link">View node →</Link></div>
+              {metricsQ.error && !metrics && <p role="alert">{metricsQ.error}</p>}
+              {current.chart}
+              <dl>{current.stats.map(([k,v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+            </>
+          )}
+        </section>
+        <section className="ov-recent" aria-labelledby="dash-activity">
+          <div className="ov-section-title"><h2 id="dash-activity">Recent activity</h2><Link href="/audit" className="ov-link">Audit log →</Link></div>
+          <div className="ov-filters">
           <select className="field-input dash-select" aria-label="Show" value={kindFilter} onChange={(e) => setKindFilter(e.target.value as "all" | "event" | "task")}>
             <option value="all">All activity</option>
             <option value="event">Events</option>
@@ -299,65 +225,26 @@ export function DashboardPage() {
             <option value="24">Last 24h</option>
             <option value="168">Last 7 days</option>
           </select>
-          <Link href="/audit" className="btn btn-ghost btn-sm" title="Open the Audit log">
-            Audit log
-          </Link>
-        </header>
+          </div>
         {!eventsLoaded && !tasksLoaded ? (
           <p className="muted">Collecting</p>
         ) : activity.length === 0 ? (
           <p className="muted">No events or tasks in this period.</p>
         ) : (
-          <div className="table-wrap">
-            <table className="table activity-table">
-              <thead>
-                <tr>
-                  <th scope="col">Time</th>
-                  <th scope="col">Type</th>
-                  <th scope="col">Details</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">
-                    <span className="visually-hidden">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
+          <div className="ov-feed" tabIndex={0} aria-label="Activity history" role="region">
                 {activity.map((a) => {
                   const title = a.kind === "event" ? eventHeadline(a.event.type, a.event.payload) : taskIntentTitle(a.task);
                   const msg = a.kind === "task" ? humanTaskMessage(a.task.message) : "";
                   const state = a.kind === "task" ? a.task.state : "recorded";
                   return (
                     <Fragment key={a.id}>
-                      <tr className={open === a.id ? "is-open" : undefined}>
-                        <td className="activity-time">
-                          <time dateTime={a.when} title={`${formatWhen(a.when)} · ${formatRelative(a.when)}`}>
-                            {clock(a.when)}
-                          </time>
-                        </td>
-                        <td>
-                          <span className="activity-type">
-                            <Icon name={a.kind === "event" ? "events" : "settings"} size={15} />
-                            {a.kind === "event" ? "Event" : "Task"}
-                          </span>
-                        </td>
-                        <td className="activity-what">
-                          {title}
-                          {msg ? <span className="muted"> · {msg}</span> : null}
-                        </td>
-                        <td>
-                          <span className={`activity-state is-${state}`}>
-                            {state === "succeeded" ? "✓ Succeeded" : state === "failed" ? "✕ Failed" : state === "recorded" ? "✓ Recorded" : state.charAt(0).toUpperCase() + state.slice(1)}
-                          </span>
-                        </td>
-                        <td className="activity-more">
-                          <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-expanded={open === a.id} aria-label={`Details for ${title}`} onClick={() => setOpen(open === a.id ? null : a.id)}>
-                            <Icon name="more" size={15} />
-                          </button>
-                        </td>
-                      </tr>
+                      <button type="button" className="ov-log" aria-expanded={open === a.id} aria-label={`Details for ${title}`} onClick={() => setOpen(open === a.id ? null : a.id)}>
+                        <span className={`ov-bullet ${state}`}><Icon name={a.kind === "event" ? "events" : "settings"} size={17} /></span>
+                        <span><b>{title}</b><small>{a.kind === "task" ? `Task · ${state}` : "Event"}{msg && ` · ${msg}`}</small></span>
+                        <time dateTime={a.when} title={formatWhen(a.when)}>{formatRelative(a.when)}</time>
+                      </button>
                       {open === a.id ? (
-                        <tr className="activity-detail-row">
-                          <td colSpan={5}>
+                        <div className="ov-detail">
                             {a.kind === "event" ? (
                               <ActivityDetail
                                 title={title}
@@ -385,27 +272,17 @@ export function DashboardPage() {
                                 onClose={() => setOpen(null)}
                               />
                             )}
-                          </td>
-                        </tr>
+                        </div>
                       ) : null}
                     </Fragment>
                   );
                 })}
-              </tbody>
-            </table>
           </div>
         )}
+
       </section>
+      </aside>
+      </div>
     </section>
   );
-}
-
-/** clock shows today's times as HH:MM:SS and older ones with their date. */
-function clock(when: string): string {
-  const d = new Date(when);
-  if (Number.isNaN(d.getTime())) {
-    return when || "–";
-  }
-  const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
-  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${time}`;
 }

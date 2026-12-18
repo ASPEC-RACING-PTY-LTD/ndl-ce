@@ -77,7 +77,7 @@ export type ThemePreset = {
 export const THEME_KEY = "theme";
 
 export const THEMES: ThemePreset[] = [
-  { id: "nodal", label: "No-dal", description: "Deep indigo with a violet accent.", hue: 272, tint: 3, accentHue: 285, accentChroma: 0.19 },
+  { id: "nodal", label: "No-dal", description: "Dark plum with a lilac accent.", hue: 292, tint: 4, accentHue: 298, accentChroma: 0.19 },
   { id: "lime", label: "Lime", description: "Slate with the classic No-dal green.", hue: 230, tint: 1, accentHue: 132, accentChroma: 0.19 },
   { id: "midnight", label: "Midnight", description: "Deep blue with a bright blue accent.", hue: 262, tint: 1.7, accentHue: 255, accentChroma: 0.15 },
   { id: "graphite", label: "Graphite", description: "Pure greys with an amber accent.", hue: 230, tint: 0, accentHue: 75, accentChroma: 0.15 },
@@ -263,7 +263,7 @@ export function applyTheme(p: ThemePrefs, root: HTMLElement = document.documentE
   }
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute("content", isDark(p.mode) ? "#141820" : "#f3f5f8");
+    meta.setAttribute("content", isDark(p.mode) ? "#221a34" : "#f3f5f8");
   }
 }
 

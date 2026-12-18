@@ -206,7 +206,10 @@ describe("App", () => {
     expect(home).toBeTruthy();
     expect(home?.querySelector("img.brand-logo-sidebar")).toHaveAttribute("src", "/logo.png");
     expect(await screen.findByText(/debian gnu\/linux 13/i)).toBeVisible();
+    expect(screen.getByRole("heading", { name: /processor activity/i })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /^health/i }));
     expect(screen.getByText(/none detected/i)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /^processor/i }));
     expect(screen.getAllByText(/collecting|not reported/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/^CE$/)).toBeVisible();
     expect(screen.getByRole("navigation", { name: /appliance/i })).toBeVisible();
