@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -179,34 +180,74 @@ type PairInfo struct {
 	Link string `json:"link,omitempty"`
 }
 
+// The supervised Codex runs with --no-daemon in the connection's project
+// directory. Point only the pairing client at its foreground socket. Never
+// start another server or change the user's real daemon socket.
+const codexPairScript = `set -eu
+socket=
+for dir in /tmp/codex-rc-* "$HOME"/.tmp/codex-rc-*; do
+    [ -d "$dir" ] && [ ! -L "$dir" ] && [ -O "$dir" ] || continue
+    [ -S "$dir/rc.sock" ] && [ -O "$dir/rc.sock" ] || continue
+    target=$(readlink -f "$dir/rc.sock") || continue
+    awk -v path="$target" '$4 == "00010000" && $8 == path { found=1 } END { exit !found }' /proc/net/unix || continue
+    if [ -n "$socket" ]; then echo NDL_PAIR_AMBIGUOUS; exit 1; fi
+    socket=$target
+done
+if [ -z "$socket" ]; then echo NDL_PAIR_OFFLINE; exit 1; fi
+umask 077
+base=$(mktemp -d "$HOME/.tmp/ndl-pair.XXXXXXXX")
+trap 'rm -rf -- "$base"' EXIT
+mkdir "$base/app-server-control"
+ln -s "$socket" "$base/app-server-control/app-server-control.sock"
+CODEX_HOME="$base" "$1" remote-control pair --json`
+
 // ConnPair asks a Codex connection for a short-lived pairing code.
 func (g Guest) ConnPair(ctx context.Context, id string) (PairInfo, error) {
+	if err := ValidConnID(id); err != nil {
+		return PairInfo{}, err
+	}
 	a := connAccount(id, ProviderCodex)
-	out, err := g.as(ctx, a, a.bin(), "remote-control", "pair", "--json")
+	out, err := g.as(ctx, a, "sh", "-c", codexPairScript, "ndl-pair", a.bin())
 	if err != nil {
-		return PairInfo{}, fmt.Errorf("Codex could not make a pairing code: %s", tail(string(out), 300))
+		switch strings.TrimSpace(string(out)) {
+		case "NDL_PAIR_OFFLINE":
+			return PairInfo{}, errors.New("Codex remote control is not listening for this connection")
+		case "NDL_PAIR_AMBIGUOUS":
+			return PairInfo{}, errors.New("multiple Codex servers are listening for this connection")
+		}
+		return PairInfo{}, errors.New("Codex could not create a pairing code")
 	}
-	code := findPairingCode(out)
-	if code == "" {
-		return PairInfo{}, fmt.Errorf("Codex printed no pairing code: %s", tail(string(out), 300))
-	}
-	return PairInfo{Code: code, Link: "https://chatgpt.com/codex/pair?pairing_code=" + code}, nil
+	return parsePairInfo(out)
 }
 
-// findPairingCode reads the code from codex remote-control pair --json.
-func findPairingCode(raw []byte) string {
+func parsePairInfo(raw []byte) (PairInfo, error) {
+	var reply struct {
+		Manual string `json:"manualPairingCode"`
+		Pair   string `json:"pairingCode"`
+		Legacy string `json:"pairing_code"`
+		Code   string `json:"code"`
+		Short  string `json:"manualCode"`
+	}
 	i := strings.IndexByte(string(raw), '{')
-	if i < 0 {
-		return ""
+	if i < 0 || json.Unmarshal(raw[i:], &reply) != nil {
+		return PairInfo{}, errors.New("invalid Codex pairing response")
 	}
-	var m map[string]any
-	if json.Unmarshal(raw[i:], &m) != nil {
-		return ""
-	}
-	for _, k := range []string{"pairingCode", "pairing_code", "code", "manualCode"} {
-		if v, ok := m[k].(string); ok && v != "" {
-			return v
+	info := PairInfo{}
+	for _, s := range []string{reply.Manual, reply.Short, reply.Pair, reply.Legacy, reply.Code} {
+		if s != "" {
+			info.Code = s
+			break
 		}
 	}
-	return ""
+	if info.Code == "" {
+		return PairInfo{}, errors.New("Codex returned no pairing code")
+	}
+	token := reply.Pair
+	if token == "" {
+		token = reply.Legacy
+	}
+	if token != "" {
+		info.Link = "https://chatgpt.com/codex/pair?pairing_code=" + url.QueryEscape(token)
+	}
+	return info, nil
 }

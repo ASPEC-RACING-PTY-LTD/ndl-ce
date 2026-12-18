@@ -218,12 +218,37 @@ func TestConnSetupAndApplyByProvider(t *testing.T) {
 	}
 }
 
-func TestFindPairingCode(t *testing.T) {
-	if got := findPairingCode([]byte(`{"pairingCode":"AB12-CD34","expiresAt":"2026-12-13T09:00:00Z"}`)); got != "AB12-CD34" {
-		t.Fatalf("got %q", got)
+func TestCodexPair(t *testing.T) {
+	g := Guest{Run: func(_ context.Context, args ...string) ([]byte, error) {
+		if strings.Join(args[:4], " ") != "runuser -u ca-ggl --" || args[len(args)-1] != "/home/ca-ggl/.local/bin/codex" {
+			t.Fatal("wrong connection account")
+		}
+		return []byte(`{"manualPairingCode":"ABCD-EFGH","pairingCode":"opaque+/="}`), nil
+	}}
+	info, err := g.ConnPair(context.Background(), "ggl")
+	if err != nil || info.Code != "ABCD-EFGH" || info.Link != "https://chatgpt.com/codex/pair?pairing_code=opaque%2B%2F%3D" {
+		t.Fatal(info, err)
 	}
-	if findPairingCode([]byte("Error: remoteControl/pairing/start failed")) != "" {
-		t.Fatal("found a code in an error")
+	for _, key := range []string{"pairingCode", "pairing_code", "code", "manualCode", "manualPairingCode"} {
+		if got, err := parsePairInfo([]byte(`{"` + key + `":"AB12-CD34"}`)); err != nil || got.Code != "AB12-CD34" {
+			t.Fatal(key, err)
+		}
+	}
+	for _, body := range []string{"Error: remoteControl/pairing/start failed", `{}`, `{"pairingCode":42}`} {
+		if _, err := parsePairInfo([]byte(body)); err == nil {
+			t.Fatal("accepted invalid response")
+		}
+	}
+}
+
+func TestCodexPairIsolation(t *testing.T) {
+	for _, msg := range []string{"NDL_PAIR_OFFLINE", "NDL_PAIR_AMBIGUOUS", "private output"} {
+		g := Guest{Run: func(_ context.Context, args ...string) ([]byte, error) {
+			return []byte(msg), errors.New("private error")
+		}}
+		if _, err := g.ConnPair(context.Background(), "ggl"); err == nil || strings.Contains(err.Error(), "private") {
+			t.Fatal(err)
+		}
 	}
 }
 
