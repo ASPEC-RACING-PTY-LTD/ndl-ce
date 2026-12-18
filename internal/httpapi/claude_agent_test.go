@@ -286,6 +286,21 @@ func TestClaudeAgent(t *testing.T) {
 		t.Fatalf("login code %d %v", code, out)
 	}
 
+	if code, _ := jsonCall(t, ts, cookie, "PUT", "/api/v1/claude-agent/provider", `{"current":"claude","provider":"codex"}`); code != 400 {
+		t.Fatal("missing confirmation", code)
+	}
+	if code, _ := confirmCall(t, ts, cookie, "PUT", "/api/v1/claude-agent/provider", `{"current":"claude","provider":"codex"}`, "switch-game-provider"); code != 200 {
+		t.Fatal("switch", code)
+	}
+	if wl.calls[len(wl.calls)-1] != "game-switch" || wl.reqs[len(wl.reqs)-1].NextProvider != "codex" {
+		t.Fatal("wrong switch")
+	}
+	if code, _ := jsonCall(t, ts, cookie, "POST", "/api/v1/claude-agent/login", `{"provider":"codex","action":"code","code":""}`); code != 200 {
+		t.Fatal("device approval", code)
+	}
+	if code, _ := jsonCall(t, ts, cookie, "POST", "/api/v1/claude-agent/pair", `{}`); code != 200 || wl.calls[len(wl.calls)-1] != "game-pair" {
+		t.Fatal("pair", code)
+	}
 	// The feature cannot be turned off while the container exists, and
 	// removing it takes every folder's access away first.
 	if code, body := confirmCall(t, ts, cookie, "POST", "/api/v1/features/"+features.IDClaudeAgent+"/disable", ``, ""); code != http.StatusConflict || !strings.Contains(body, "claude_agent_container") {

@@ -69,7 +69,9 @@ type HostACL struct {
 
 // Request is the request_json of every agent action.
 type Request struct {
-	WorkloadID string `json:"workload_id"`
+	Provider     string `json:"provider,omitempty"`
+	NextProvider string `json:"next_provider,omitempty"`
+	WorkloadID   string `json:"workload_id"`
 	// setup and grant: Remote Control settings, API access and the grants
 	// that CLAUDE.md describes.
 	Name           string  `json:"name,omitempty"`

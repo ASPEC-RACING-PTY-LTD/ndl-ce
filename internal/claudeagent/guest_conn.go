@@ -8,6 +8,28 @@ import (
 	"strings"
 )
 
+const remoteInstallCases = `  codex)
+    # Codex sandboxes its commands with bubblewrap.
+    if ! command -v bwrap >/dev/null 2>&1; then
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -q bubblewrap >/dev/null 2>&1 || {
+        apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q bubblewrap; }
+    fi
+    if [ ! -x "$home/.local/bin/codex" ]; then
+      (cd "$home" && runuser -u "$u" -- env HOME="$home" PATH=/usr/local/bin:/usr/bin:/bin CODEX_NON_INTERACTIVE=true sh -c 'curl -fsSL https://chatgpt.com/codex/install.sh | sh')
+    fi
+    test -x "$home/.local/bin/codex"
+    ;;
+  antigravity)
+    if [ ! -x "$home/.local/bin/agy" ]; then
+      (cd "$home" && runuser -u "$u" -- env HOME="$home" PATH=/usr/local/bin:/usr/bin:/bin bash -c 'curl -fsSL https://antigravity.google/cli/install.sh | bash')
+    fi
+    test -x "$home/.local/bin/agy"
+    # Its remote control daemon is a systemd user service that must run
+    # without anyone logged in.
+    loginctl enable-linger "$u" >/dev/null 2>&1 || true
+    ;;
+`
+
 // connSetupScript makes a connection's user, folders and units and
 // installs its assistant. $1 is the connection id, $2 its user id, $3 the
 // provider (claude, codex or antigravity). It is safe to run again.
@@ -33,27 +55,7 @@ mkdir -p "$home/.tmp" "/conn/$id" "/etc/ndl-claude/conn/$id" "/var/lib/ndl-claud
 chown "$u:$u" "$home/.tmp" "/conn/$id"
 chmod 0700 "$home/.tmp" "/conn/$id" "/var/lib/ndl-claude/src/$id"
 case "$p" in
-  codex)
-    # Codex sandboxes its commands with bubblewrap.
-    if ! command -v bwrap >/dev/null 2>&1; then
-      DEBIAN_FRONTEND=noninteractive apt-get install -y -q bubblewrap >/dev/null 2>&1 || {
-        apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q bubblewrap; }
-    fi
-    if [ ! -x "$home/.local/bin/codex" ]; then
-      (cd "$home" && runuser -u "$u" -- env HOME="$home" PATH=/usr/local/bin:/usr/bin:/bin CODEX_NON_INTERACTIVE=true sh -c 'curl -fsSL https://chatgpt.com/codex/install.sh | sh')
-    fi
-    test -x "$home/.local/bin/codex"
-    ;;
-  antigravity)
-    if [ ! -x "$home/.local/bin/agy" ]; then
-      (cd "$home" && runuser -u "$u" -- env HOME="$home" PATH=/usr/local/bin:/usr/bin:/bin bash -c 'curl -fsSL https://antigravity.google/cli/install.sh | bash')
-    fi
-    test -x "$home/.local/bin/agy"
-    # Its remote control daemon is a systemd user service that must run
-    # without anyone logged in.
-    loginctl enable-linger "$u" >/dev/null 2>&1 || true
-    ;;
-  *)
+` + remoteInstallCases + `  *)
     if [ ! -x "$home/.local/bin/claude" ]; then
       runuser -u "$u" -- env HOME="$home" PATH=/usr/local/bin:/usr/bin:/bin sh -c 'curl -fsSL https://claude.ai/install.sh | bash'
     fi

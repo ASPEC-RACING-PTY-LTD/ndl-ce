@@ -91,6 +91,7 @@ type caState struct {
 	connBusy map[string]bool
 	// apply serialises changes to the agent container's mounts.
 	apply sync.Mutex
+	game  sync.Mutex // serialise game provider switches and sign-in
 }
 
 func (s *Server) caRPC() (claudeAgentRPC, bool) {
@@ -527,39 +528,105 @@ func (s *Server) startClaudeAgent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"running": true})
 }
 
+func (s *Server) gameAssistantProvider(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.caRequire(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Current  string `json:"current"`
+		Provider string `json:"provider"`
+	}
+	if readJSON(r, &body) != nil || r.Header.Get("X-Nodal-Confirm") != "switch-game-provider" {
+		writeErr(w, http.StatusBadRequest, "confirm the game server provider change")
+		return
+	}
+	current, e1 := claudeagent.NormalizeProvider(body.Current)
+	next, e2 := claudeagent.NormalizeProvider(body.Provider)
+	if e1 != nil || e2 != nil || current != body.Current || next != body.Provider || next == current {
+		writeErr(w, http.StatusBadRequest, "choose a different supported provider")
+		return
+	}
+	s.claudeAgent.game.Lock()
+	defer s.claudeAgent.game.Unlock()
+	s.claudeAgent.apply.Lock()
+	defer s.claudeAgent.apply.Unlock()
+	c, rpc, ok := s.caReady(w, r, p.User.ClusterID)
+	if !ok {
+		return
+	}
+	var st claudeagent.Status
+	req := claudeagent.Request{WorkloadID: c.WorkloadID, Provider: current, NextProvider: next, Grants: c.Grants}
+	if err := rpc.ClaudeAgent(r.Context(), "game-switch", req, &st); err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	s.audit(r, p.User.ClusterID, p.User.ID, "claude_agent.game_provider", "ok", current+" to "+next)
+	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *Server) gameAssistantPair(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.caRequire(w, r)
+	if !ok {
+		return
+	}
+	s.claudeAgent.game.Lock()
+	defer s.claudeAgent.game.Unlock()
+	c, rpc, ok := s.caReady(w, r, p.User.ClusterID)
+	if !ok {
+		return
+	}
+	var pair claudeagent.PairInfo
+	if err := rpc.ClaudeAgent(r.Context(), "game-pair", claudeagent.Request{WorkloadID: c.WorkloadID, Provider: claudeagent.ProviderCodex}, &pair); err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	s.audit(r, p.User.ClusterID, p.User.ID, "claude_agent.game_pair", "ok", "")
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"code": pair.Code, "link": pair.Link, "note": "Enter this short-lived code in the ChatGPT app."})
+}
+
 func (s *Server) claudeAgentLogin(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.caRequire(w, r)
 	if !ok {
 		return
 	}
+	s.claudeAgent.game.Lock()
+	defer s.claudeAgent.game.Unlock()
 	c, rpc, ok := s.caReady(w, r, p.User.ClusterID)
 	if !ok {
 		return
 	}
 	var req struct {
-		Action string `json:"action"`
-		Code   string `json:"code"`
+		Provider string `json:"provider"`
+		Action   string `json:"action"`
+		Code     string `json:"code"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid request")
 		return
 	}
+	provider, err := claudeagent.NormalizeProvider(req.Provider)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	var st claudeagent.Status
-	var err error
+
 	switch req.Action {
 	case "start":
-		err = rpc.ClaudeAgent(r.Context(), "login-start", claudeagent.Request{WorkloadID: c.WorkloadID}, &st)
+		err = rpc.ClaudeAgent(r.Context(), "login-start", claudeagent.Request{WorkloadID: c.WorkloadID, Provider: provider}, &st)
 	case "code":
-		if verr := claudeagent.ValidCode(strings.TrimSpace(req.Code)); verr != nil {
+		if verr := claudeagent.ValidCode(strings.TrimSpace(req.Code)); provider == claudeagent.ProviderClaude && verr != nil {
 			writeErr(w, http.StatusBadRequest, verr.Error())
 			return
 		}
-		err = rpc.ClaudeAgent(r.Context(), "login-code", claudeagent.Request{WorkloadID: c.WorkloadID, Code: req.Code}, &st)
+		err = rpc.ClaudeAgent(r.Context(), "login-code", claudeagent.Request{WorkloadID: c.WorkloadID, Provider: provider, Code: req.Code}, &st)
 		if err == nil {
 			s.audit(r, p.User.ClusterID, p.User.ID, "claude_agent.login", "ok", st.Account)
 		}
 	case "logout":
-		err = rpc.ClaudeAgent(r.Context(), "logout", claudeagent.Request{WorkloadID: c.WorkloadID}, &st)
+		err = rpc.ClaudeAgent(r.Context(), "logout", claudeagent.Request{WorkloadID: c.WorkloadID, Provider: provider}, &st)
 		if err == nil {
 			s.audit(r, p.User.ClusterID, p.User.ID, "claude_agent.logout", "ok", "")
 		}
@@ -579,6 +646,8 @@ func (s *Server) putClaudeAgentSettings(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
+	s.claudeAgent.game.Lock()
+	defer s.claudeAgent.game.Unlock()
 	var req struct {
 		Name           string `json:"name"`
 		PermissionMode string `json:"permission_mode"`
@@ -626,6 +695,8 @@ func (s *Server) restartClaudeAgent(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	s.claudeAgent.game.Lock()
+	defer s.claudeAgent.game.Unlock()
 	c, rpc, ok := s.caReady(w, r, p.User.ClusterID)
 	if !ok {
 		return

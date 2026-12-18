@@ -412,7 +412,7 @@ export const CAPABILITIES: Capability[] = [
     id: "claude_agent",
     title: "AI",
     summary:
-      "One system container running Claude Code that you chat with from claude.ai or the Claude app. It only reaches the game server folders, logs, console and restarts you grant, under Infrastructure. Turning it off asks you to remove the container first.",
+      "Manage AI connections and permissions for system containers, game servers and project folders. Turning it off asks you to remove the container first.",
     featureId: "claude_agent",
     href: "/ai",
     modules: ["claude-agent"],

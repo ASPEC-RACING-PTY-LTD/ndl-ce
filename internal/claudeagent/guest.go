@@ -249,7 +249,7 @@ func (g Guest) sleep(d time.Duration) {
 }
 
 // account is a Linux user an assistant runs as: the main connection's
-// claude (always Claude Code), or a connection's own user with the
+// game server user, or a connection's own user with the
 // provider it was set up with.
 type account struct {
 	user, home, session, service, provider string
@@ -301,9 +301,15 @@ func (g Guest) Configure(ctx context.Context, req Request) error {
 	files := []guestFile{
 		{ConfigDir + "/env", fmt.Sprintf("NDL_RC_NAME=%q\nNDL_RC_MODE=%s\n", name, mode), "0644", "root:root"},
 		{ConfigDir + "/api.json", string(api) + "\n", "0600", GuestUser + ":" + GuestUser},
-		{WorkDir + "/CLAUDE.md", ClaudeMD(req.Grants), "0644", "root:root"},
 	}
-	return g.writeFiles(ctx, files)
+	a, err := g.gameAccount(ctx)
+	if err != nil {
+		return err
+	}
+	if err = g.writeFiles(ctx, files); err != nil {
+		return err
+	}
+	return g.gameInstructions(ctx, a.provider, req.Grants)
 }
 
 type guestFile struct{ path, body, mode, owner string }

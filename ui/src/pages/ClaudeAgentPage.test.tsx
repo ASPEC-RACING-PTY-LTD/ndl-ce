@@ -94,18 +94,49 @@ describe("Claude Agent", () => {
   it("signs in with the code from the sign-in page", async () => {
     const calls = mock({});
     render(<ClaudeAgentPage />);
+    fireEvent.click(await screen.findByText("No-dal", { selector: "summary strong" }));
     fireEvent.click(await screen.findByRole("button", { name: "Get sign-in link" }));
     const link = await screen.findByRole("link", { name: "the sign-in page" });
     expect(link.getAttribute("href")).toBe("https://claude.com/cai/oauth/authorize?x=1");
     fireEvent.change(screen.getByLabelText("Code from the sign-in page"), { target: { value: "AbCdEf123456#xyz" } });
     fireEvent.click(screen.getByRole("button", { name: "Finish sign-in" }));
     expect(await screen.findByText("op@example.com", { selector: "strong" })).toBeTruthy();
-    expect(calls.some((c) => c.body === '{"action":"code","code":"AbCdEf123456#xyz"}')).toBe(true);
+    expect(calls.some((c) => c.body === '{"action":"code","code":"AbCdEf123456#xyz","provider":"claude"}')).toBe(true);
+  });
+
+  it("changes the game account provider without editing LXC connections", async () => {
+    setAutoConfirm(true);
+    const calls = mock({});
+    render(<ClaudeAgentPage />);
+    fireEvent.click(await screen.findByText("No-dal", { selector: "summary strong" }));
+    const provider = screen.getByLabelText("Game server provider");
+    for (const value of ["antigravity", "codex"]) {
+      fireEvent.change(provider, { target: { value } });
+      expect(screen.getByRole("button", { name: "Switch provider" })).toBeTruthy();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Switch provider" }));
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith("/claude-agent/provider")
+      && c.method === "PUT" && JSON.parse(c.body!).provider === "codex")).toBe(true));
+    expect(calls.some((c) => c.path.includes("/connections/"))).toBe(false);
+    setAutoConfirm(false);
+  });
+
+  it("pairs the game server account with its own Codex service", async () => {
+    const calls = mock({status:{installed:true, provider:"codex", logged_in:true, service:"active"}},
+      (path) => path.endsWith("/claude-agent/pair") ? {code:"TEST-PAIR"} : undefined);
+    render(<ClaudeAgentPage />);
+    fireEvent.click(await screen.findByText("No-dal", {selector:"summary strong"}));
+    const game = screen.getByLabelText("Game server provider").closest("details")!;
+    expect(within(game).queryByLabelText("Permissions in chats")).toBeNull();
+    fireEvent.click(within(game).getByRole("button", {name:"Pair ChatGPT app"}));
+    expect(await screen.findByText("TEST-PAIR")).toBeTruthy();
+    expect(calls.some((c) => c.path.endsWith("/claude-agent/pair"))).toBe(true);
   });
 
   it("shares a server with its default folders, adds one from the picker and saves", async () => {
     const calls = mock({});
     render(<ClaudeAgentPage />);
+    fireEvent.click(await screen.findByText("No-dal", { selector: "summary strong" }));
     const server = await screen.findByRole("group", { name: "JvS" });
     fireEvent.click(within(server).getByRole("checkbox", { name: /JvS/ }));
     expect(within(server).getByText("garrysmod/addons")).toBeTruthy();
@@ -150,7 +181,8 @@ describe("Claude Agent", () => {
     render(<ClaudeAgentPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Add connection" }));
     const form = screen.getByLabelText("Add a system container").closest("form")!;
-    fireEvent.change(within(form).getByLabelText("Name on claude.ai"), { target: { value: "GGL" } });
+    fireEvent.change(screen.getByLabelText("Assistant"), { target: { value: "claude" } });
+    fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "GGL" } });
     fireEvent.change(screen.getByLabelText("Add a system container"), { target: { value: "ct1" } });
     expect(screen.getByRole("group", { name: "GGL" })).toBeTruthy();
     fireEvent.click(screen.getByRole("checkbox", { name: /Shell/ }));
@@ -190,7 +222,9 @@ describe("Claude Agent", () => {
     render(<ClaudeAgentPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Add connection" }));
     const form = screen.getByLabelText("Assistant").closest("form")!;
-    expect(within(form).getByLabelText("Permissions in chats")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByLabelText("Assistant"));
+    expect((screen.getByLabelText("Assistant") as HTMLSelectElement).value).toBe("");
+    expect(within(form).queryByLabelText("Permissions in chats")).toBeNull();
     fireEvent.change(screen.getByLabelText("Assistant"), { target: { value: "antigravity" } });
     // Permission modes are Claude Code's own; the name is just a name.
     expect(within(form).queryByLabelText("Permissions in chats")).toBeNull();
@@ -235,6 +269,12 @@ describe("Claude Agent", () => {
       return undefined;
     });
     render(<ClaudeAgentPage />);
+    const list = (await screen.findByRole("heading", { name: "AI connections" })).closest("article")!;
+    expect(list.querySelectorAll("summary")).toHaveLength(2);
+    expect(list.querySelector("details[open]")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Game servers" })).toBeNull();
+    expect(within(list).getByText("No-dal", { selector: "summary strong" })).toBeTruthy();
+    fireEvent.click(await screen.findByText("Ops", { selector: "summary strong" }));
     fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
     expect(await screen.findByText("Z66O-RLSLG")).toBeTruthy();
     // Nothing is pasted back for Codex.
@@ -250,7 +290,8 @@ describe("Claude Agent", () => {
         : undefined,
     );
     render(<ClaudeAgentPage />);
-    expect(await screen.findByText(/Remote control is experimental in Codex/)).toBeTruthy();
+    fireEvent.click(await screen.findByText("Ops", { selector: "summary strong" }));
+    expect(await screen.findByText(/Signed in with ChatGPT/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Pair ChatGPT app" }));
     expect(await screen.findByText("AB12-CD34")).toBeTruthy();
     setAutoConfirm(false);
@@ -284,6 +325,7 @@ describe("Claude Agent", () => {
           : undefined,
     );
     render(<ClaudeAgentPage />);
+    fireEvent.click(await screen.findByText("Gem", { selector: "summary strong" }));
     fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
     expect(await screen.findByText(/approve with your Google account/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Code from the sign-in page"), { target: { value: "4/0AVGzR1A-example" } });

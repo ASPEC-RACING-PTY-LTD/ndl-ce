@@ -6533,7 +6533,20 @@ export async function setupClaudeAgent(body: {
     }),
   );
 }
+export function switchGameProvider(current: AIProvider, provider: AIProvider): Promise<ClaudeAgentStatus> {
+  return request("/claude-agent/provider", {
+    method: "PUT",
+    headers: { "X-Nodal-Confirm": "switch-game-provider" },
+    body: JSON.stringify({ current, provider }),
+  }).then((res) => readJson<ClaudeAgentStatus>(res));
+}
+
+export async function pairGameCodex(): Promise<{ code: string; link?: string; note: string }> {
+  return readJson(await request("/claude-agent/pair", { method: "POST" }));
+}
+
 export async function claudeAgentLogin(body: {
+  provider?: AIProvider;
   action: "start" | "code" | "logout";
   code?: string;
 }): Promise<ClaudeAgentStatus> {

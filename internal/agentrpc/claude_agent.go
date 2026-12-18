@@ -68,27 +68,10 @@ func (h *Handler) execClaudeAgent(ctx context.Context, m *agentv1.ClaudeAgent) (
 		}
 	case "configure":
 		if err = g.Configure(ctx, req); err == nil {
-			result = g.Status(ctx)
+			result, err = g.GameAction(ctx, "status", req)
 		}
-	case "status", "":
-		result = g.Status(ctx)
-	case "login-start":
-		var u string
-		if u, err = g.LoginStart(ctx); err == nil {
-			st := g.Status(ctx)
-			st.LoginURL = u
-			result = st
-		}
-	case "login-code":
-		result, err = g.LoginCode(ctx, req.Code)
-	case "logout":
-		if err = g.Logout(ctx); err == nil {
-			result = g.Status(ctx)
-		}
-	case "restart":
-		if err = g.Restart(ctx); err == nil {
-			result = g.Status(ctx)
-		}
+	case "status", "", "login-start", "login-code", "logout", "restart", "game-switch", "game-pair":
+		result, err = g.GameAction(ctx, action, req)
 	case "grant":
 		var uid, root int
 		if uid, root, err = h.claudeUIDs(req.WorkloadID); err == nil {

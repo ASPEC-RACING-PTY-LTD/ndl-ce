@@ -804,6 +804,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/helix/v1/events", s.helixEvents)
 	mux.HandleFunc("GET /api/v1/claude-agent", s.getClaudeAgent)
 	mux.HandleFunc("POST /api/v1/claude-agent/setup", s.setupClaudeAgent)
+	mux.HandleFunc("PUT /api/v1/claude-agent/provider", s.gameAssistantProvider)
+	mux.HandleFunc("POST /api/v1/claude-agent/pair", s.gameAssistantPair)
 	mux.HandleFunc("POST /api/v1/claude-agent/login", s.claudeAgentLogin)
 	mux.HandleFunc("PUT /api/v1/claude-agent/settings", s.putClaudeAgentSettings)
 	mux.HandleFunc("PUT /api/v1/claude-agent/grants", s.putClaudeAgentGrants)

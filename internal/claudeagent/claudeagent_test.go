@@ -124,6 +124,8 @@ func (f *fakeGuest) run(_ context.Context, argv ...string) ([]byte, error) {
 	line := strings.Join(argv, " ")
 	f.cmds = append(f.cmds, line)
 	switch {
+	case len(argv) == 3 && argv[2] == gameProviderScript:
+		return []byte("claude"), nil
 	case strings.Contains(line, "capture-pane"):
 		return []byte("Opening browser to sign in…\nIf the browser didn't open, visit: https://claude.com/cai/oauth/authorize?code=true&client_id=x&state=y\nPaste code here if prompted >"), nil
 	case strings.Contains(line, "send-keys") && strings.Contains(line, " -l "):
@@ -184,7 +186,7 @@ func TestConfigureRefusesBadSettings(t *testing.T) {
 	if err := (Guest{Run: f.run}).Configure(context.Background(), Request{Name: "JvS dev", APIURL: "http://192.168.2.82:8080", APIToken: "ndlca_x"}); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.cmds) != 3 || !strings.Contains(f.cmds[0], "/etc/ndl-claude/env NDL_RC_NAME=\"JvS dev\"") {
+	if len(f.cmds) != 4 || !strings.Contains(f.cmds[1], "/etc/ndl-claude/env NDL_RC_NAME=\"JvS dev\"") {
 		t.Fatalf("writes %v", f.cmds)
 	}
 }

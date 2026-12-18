@@ -206,7 +206,10 @@ func (g Guest) ConnPair(ctx context.Context, id string) (PairInfo, error) {
 	if err := ValidConnID(id); err != nil {
 		return PairInfo{}, err
 	}
-	a := connAccount(id, ProviderCodex)
+	return g.pair(ctx, connAccount(id, ProviderCodex))
+}
+
+func (g Guest) pair(ctx context.Context, a account) (PairInfo, error) {
 	out, err := g.as(ctx, a, "sh", "-c", codexPairScript, "ndl-pair", a.bin())
 	if err != nil {
 		switch strings.TrimSpace(string(out)) {
